@@ -19,6 +19,7 @@ from tenslib import RequestError, TenslibError
 from tensrun._chat import Chat, chat, run
 from tensrun._models import Installed, ModelNotFound, load, models, pull, unload
 from tensrun._others import embed, rerank, serve
+from tensrun._tools import ToolCall, ToolResult, TooManyRounds
 
 try:
     __version__ = version("tensrun")
@@ -27,5 +28,6 @@ except PackageNotFoundError:  # run from a source tree that was never installed
 
 __all__ = [
     "run", "chat", "Chat", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "ModelNotFound", "RequestError", "TenslibError",
+    "ToolCall", "ToolResult", "TooManyRounds",
     "__version__",
 ]

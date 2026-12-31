@@ -1,16 +1,18 @@
-"""Asking a model: ``run`` for one question, ``chat`` for a conversation."""
+"""Asking a model: ``run`` for one question, ``chat`` for a conversation, and the tools it may use to answer."""
 
 from __future__ import annotations
 
 import base64
 import os
 from collections.abc import Iterator, Sequence
+from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, overload
 
 import tenslib
 
 from tensrun._models import OPTIONS, Name, open_model, unknown
+from tensrun._tools import Allow, Tool, ToolCall, ToolResult, Tools, TooManyRounds, remembered
 
 Images = str | os.PathLike[str] | bytes | Sequence[str | os.PathLike[str] | bytes]
 
@@ -29,8 +31,8 @@ def _split(settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if "temperature" in given:
             raise TypeError("temp and temperature are the same setting: give one of them")
         given["temperature"] = given.pop("temp")
-    if "tools" in given:
-        raise TypeError("tools: a call of a tool is no text to return. tensrun.load(model).chat(messages, tools=...) gives the whole reply")
+    if of_the_chat := sorted(given.keys() & {"tools", "allow", "max_rounds", "raise_tool_errors"}):
+        raise TypeError(f"{', '.join(of_the_chat)}: given to chat(), for the whole conversation")
     if not (OPTIONS | SETTINGS).issuperset(given):
         raise unknown(set(given) - OPTIONS - SETTINGS, OPTIONS | SETTINGS, "a setting of a model or of a reply")
     options = {k: v for k, v in given.items() if k in OPTIONS}
@@ -62,10 +64,18 @@ class Chat:
     """A conversation with a model, which remembers what was said (``chat`` makes one).
 
     ``model`` is the ``tenslib.Model`` it talks to, ``messages`` the conversation so far as OpenAI's messages (a list that may
-    be changed), and ``reply`` the last reply whole: a ``tenslib.Reply``, with what a reasoning model thought and the
-    token counts."""
+    be changed), with the calls of tools and their results, and ``reply`` the last reply whole: a ``tenslib.Reply``, with what a
+    reasoning model thought and the token counts."""
 
-    def __init__(self, model: Name, *, system: str | None = None, download: bool = True, **settings: Any) -> None:
+    def __init__(
+        self, model: Name, *, system: str | None = None, tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20,
+        raise_tool_errors: bool = False, download: bool = True, **settings: Any,
+    ) -> None:
+        if max_rounds < 1:
+            raise ValueError(f"max_rounds {max_rounds}: at least 1")
+        # Before the model is opened, which takes longer than finding a mistake.
+        self._tools = Tools(tools, allow, raise_tool_errors)
+        self._max_rounds = max_rounds
         self._options, self._request = _split(settings)
         self._name = model
         self._download = download
@@ -102,18 +112,37 @@ class Chat:
         ``stream=True``, the answer's text piece by piece as it is written. ``settings`` (``temperature``, ``max_tokens``, ...)
         are this message's alone; those given to ``chat`` hold for every message. They are the same ones.
 
-        When the conversation no longer fits the model's context, this raises ``RequestError`` and remembers nothing of the message:
-        ``reset()``, or take old messages out of ``messages``."""
-        options, request = _split(
-            {**settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema}
-        )
+        With tools, it calls what the model asks for and goes on until the model has answered; the text is all it wrote on the way.
+        ``steps`` shows the calls as well.
+
+        When the conversation no longer fits the model's context, this raises ``RequestError``: ``reset()``, or take old messages out
+        of ``messages``. A message that fails is not remembered, unless tools were called for it: what they did is done, so
+        ``messages`` has it."""
+        pieces = _text(self._begin(text, images, {
+            **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
+        }))
+        return pieces if stream else "".join(pieces)
+
+    def steps(
+        self, text: str, *, images: Images = (), max_tokens: int | None = None, temperature: float | None = None,
+        thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> Iterator[str | ToolCall | ToolResult]:
+        """``say``, step by step as it happens: pieces of the answer's text (``str``), each ``ToolCall`` before it is made, and its
+        ``ToolResult`` after. Leaving the loop at a call means that it is not made. Later versions may have other kinds of steps:
+        pass over those you don't know."""
+        return self._begin(text, images, {
+            **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
+        })
+
+    def _begin(self, text: str, images: Images, settings: dict[str, Any]) -> Iterator[str | ToolCall | ToolResult]:
+        """A message's steps, its settings and pictures looked at now and not when the first step is asked for."""
+        options, request = _split(settings)
         if options:
             raise TypeError(f"{', '.join(sorted(options))}: options of the model, given to chat() when it is opened")
         content = _said(text, images)
         if not isinstance(content, str) and not self._sees:
             self._open_eyes()
-        pieces = self._answer(content, {**self._request, **request})
-        return pieces if stream else "".join(pieces)
+        return self._answer(content, {**self._request, **request})
 
     def _open_eyes(self) -> None:
         """Opens the model again with its projector, for the first picture. This chat lets go of it first, so that it is not in
@@ -126,33 +155,106 @@ class Chat:
             raise
         self._sees = True
 
-    def _answer(self, content: str | list[dict[str, Any]], request: dict[str, Any]) -> Iterator[str]:
-        messages = [*self.messages, {"role": "user", "content": content}]
-        written: list[str] = []
-        with self.model.chat(messages, stream=True, **request) as stream:
-            try:
-                for piece in stream:
-                    if piece.kind == "answer":
-                        written.append(piece.text)
-                        yield piece.text
-            except GeneratorExit:
-                # Left before its end: what was written is what was said.
-                self.messages = [*messages, {"role": "assistant", "content": "".join(written)}]
-                raise
-            self.reply = stream.reply
-        self.messages = [*messages, {"role": "assistant", "content": "".join(written)}]
+    def _answer(self, content: str | list[dict[str, Any]], request: dict[str, Any]) -> Iterator[str | ToolCall | ToolResult]:
+        before = self.messages
+        new: list[dict[str, Any]] = [{"role": "user", "content": content}]
+        try:
+            yield from self._rounds(before, new, request)
+        except GeneratorExit:
+            # Left before its end: what was written is what was said.
+            self.messages = [*before, *new]
+            raise
+        except BaseException:
+            if any(m["role"] == "tool" for m in new):
+                self.messages = [*before, *new]
+            raise
+        self.messages = [*before, *new]
+
+    def _rounds(
+        self, before: list[dict[str, Any]], new: list[dict[str, Any]], request: dict[str, Any]
+    ) -> Iterator[str | ToolCall | ToolResult]:
+        """The model's replies, and the calls between them, until one is an answer. Each is added to ``new``, which is a conversation
+        that can go on wherever this stops: every call in it has a result."""
+        offered = self._tools.request()
+        rounds = 0
+        while True:
+            written: list[str] = []
+            with self.model.chat([*before, *new], stream=True, **request, **offered) as stream:
+                try:
+                    for piece in stream:
+                        if piece.kind == "answer":
+                            written.append(piece.text)
+                            yield piece.text
+                except GeneratorExit:
+                    new.append({"role": "assistant", "content": "".join(written)})
+                    raise
+                reply = self.reply = stream.reply
+            # The stream is closed by now: a tool may ask the same model something, which takes one request at a time.
+            assert reply is not None
+            # Calls in a reply that max_tokens cut off are not whole.
+            calls = reply.tool_calls if offered and reply.finish_reason != "length" else []
+            if not calls:
+                if rounds and offered and not "".join(written).strip() and reply.finish_reason != "length":
+                    # Some models say nothing after a tool's result while tools are offered, and answer when none are. Once.
+                    offered = {}
+                    continue
+                new.append({"role": "assistant", "content": "".join(written)})
+                return
+            if rounds == self._max_rounds:
+                raise TooManyRounds(
+                    f"the model asked for tools {rounds} times over and has not answered: max_rounds allows more, and messages has what was done"
+                )
+            rounds += 1
+            asked: dict[str, Any] = {"role": "assistant", "content": "".join(written) or None, "tool_calls": [remembered(c) for c in calls]}
+            if reply.reasoning:
+                # What a reasoning model thought before a call, which its template keeps until it has answered.
+                asked["reasoning_content"] = reply.reasoning
+            results = [{"role": "tool", "tool_call_id": c["id"], "content": "Error: the program stopped before this call"} for c in calls]
+            new += [asked, *results]
+            for raw, told in zip(calls, results):
+                call, wrong = self._tools.read(raw)
+                yield call
+                result, error = self._tools.run(call, wrong)
+                told["content"] = result.text
+                if error is not None:
+                    raise error
+                yield result
 
     def __repr__(self) -> str:
         return f"Chat({self.model.id!r}, {len(self.messages)} messages)"
 
 
+def _text(steps: Iterator[str | ToolCall | ToolResult]) -> Iterator[str]:
+    """The text among a message's steps, with an empty line where calls stood between two parts of it."""
+    wrote = called = False
+    with closing(steps):  # type: ignore[type-var]  # it is a generator
+        for step in steps:
+            if not isinstance(step, str):
+                called = True
+                continue
+            if wrote and called:
+                yield "\n\n"
+            wrote, called = True, False
+            yield step
+
+
 def chat(
-    model: Name, *, system: str | None = None, download: bool = True, max_tokens: int | None = None,
+    model: Name, *, system: str | None = None, tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20,
+    raise_tool_errors: bool = False, download: bool = True, max_tokens: int | None = None,
     temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
 ) -> Chat:
     """Starts a conversation with a model: ``chat.say("...")`` returns its answers, and it remembers what was said.
 
-    ``model`` and ``download`` are ``load``'s. ``system``: how it should behave (``"You are a pirate."``). For every reply:
+    ``model`` and ``download`` are ``load``'s. ``system``: how it should behave (``"You are a pirate."``).
+
+    ``tools``: functions the model may call to find its answer, with type hints for what they take. Their names, docstrings and hints
+    are what the model knows of them. What it gives is checked against the hints, but not whether it is wise:
+
+    - ``allow``: a function that is given each ``ToolCall`` before it is made, and returns whether it may be. Without it, all are made.
+    - ``max_rounds``: how many times over it may ask for tools before it answers; then ``TooManyRounds`` is raised.
+    - ``raise_tool_errors``: an exception in a tool is told to the model, which can try something else; with this, it is raised.
+
+    For every reply:
 
     - ``max_tokens``: its greatest length in tokens (about three quarters of a word each);
     - ``temperature``: how freely it writes; 0 gives the likeliest answer, the same each time;
@@ -162,36 +264,41 @@ def chat(
     ``settings``: any option of the model (``device``, ``ctx``, ...: see ``load``), and any other setting of a reply by OpenAI's name
     (``seed``, ``stop``, ``top_p``, ...). One that is neither is an error."""
     return Chat(
-        model, system=system, download=download, max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings
+        model, system=system, tools=tools, allow=allow, max_rounds=max_rounds, raise_tool_errors=raise_tool_errors, download=download,
+        max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings,
     )
 
 
 @overload
 def run(
-    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[False] = False, download: bool = True,
+    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[False] = False,
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
     max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
 ) -> str: ...
 
 
 @overload
 def run(
-    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[True], download: bool = True,
+    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[True],
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
     max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
 ) -> Iterator[str]: ...
 
 
 def run(
-    model: Name, prompt: str, *, system: str | None = None, images: Images = (), stream: bool = False, download: bool = True,
+    model: Name, prompt: str, *, system: str | None = None, images: Images = (), stream: bool = False,
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
     max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
 ) -> str | Iterator[str]:
     """Asks a model one thing and returns its answer as text; with ``stream=True``, piece by piece as it is written.
 
     ``images``: pictures to show it with the prompt (PNG or JPEG files, or their bytes), for a model that can see. The rest is
-    ``chat``'s."""
+    ``chat``'s, ``tools`` among them."""
     if images and not isinstance(model, tenslib.Model) and not settings.keys() & {"projector", "mmproj"}:
         # Opened with its projector from the start, not opened twice.
         settings["projector"] = True
     asked = Chat(
-        model, system=system, download=download, max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings
+        model, system=system, tools=tools, allow=allow, max_rounds=max_rounds, raise_tool_errors=raise_tool_errors, download=download,
+        max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings,
     )
     return asked.say(prompt, images=images, stream=stream)

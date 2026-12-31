@@ -154,8 +154,8 @@ def test_settings_that_are_nothing_are_refused():
         tensrun.run("apple", "Hi", temprature=0, **CPU)
     with pytest.raises(TypeError, match="did you mean device"):
         tensrun.load("apple", devise="cpu")
-    with pytest.raises(TypeError, match="tools"):
-        tensrun.run("apple", "Hi", tools=[], **CPU)
+    with pytest.raises(TypeError, match="tools: given to chat"):
+        tensrun.chat("apple", **CPU).say("Hi", tools=[])
     with pytest.raises(TypeError, match="given to chat"):
         tensrun.chat("apple", **CPU).say("Hi", ctx=64)
 

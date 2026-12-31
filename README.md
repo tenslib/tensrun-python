@@ -48,12 +48,92 @@ print(tensrun.run("qwen3 0.6", "Sam turned 30 last week.", schema=person))      
   repository, it's found for you. If it's in another one, name it: `projector="org/name:mmproj-F16.gguf"`.
 - **`schema`** makes the answer JSON that fits, ready for `json.loads`. It takes a JSON schema or a Pydantic model.
 
+## Tools
+
+A model can't see your disk or your calendar, but it can call your Python functions:
+
+```python
+import shutil
+import tensrun
+
+def free_space(folder: str) -> str:
+    """How much disk space is free on the drive that a folder is on."""
+    return f"{shutil.disk_usage(folder).free / 1e9:.0f} GB"
+
+model = "goldnode/Nemotron-3.5-Bolt-E2B-gnde-GGUF:Q4_K_S"      # 2.5 GB, good at using tools
+print(tensrun.run(model, "How much disk space is left on the drive of /home?", tools=[free_space]))
+```
+
+The name, the docstring and the type hints tell the model all it needs, so choose them well. Every parameter needs a hint: `str`, `int`, `float`, `bool`, `list`, `dict`,
+`Literal`, `Enum`, `Path`, dataclasses, `TypedDict` and Pydantic models all work, and `Annotated[int, "1 to 7"]` says more about one. Return text, or anything that can be
+written as JSON.
+
+A chat takes them too, and an object's methods are fine:
+
+```python
+class Shopping:
+    def __init__(self):
+        self.list: dict[str, int] = {}
+
+    def add(self, item: str, count: int = 1) -> None:
+        """Puts something on the shopping list."""
+        self.list[item] = self.list.get(item, 0) + count
+
+    def items(self) -> dict[str, int]:
+        """What is on the shopping list, and how many of each."""
+        return self.list
+
+shopping = Shopping()
+chat = tensrun.chat(model, tools=[shopping.add, shopping.items])
+chat.say("Put milk and six eggs on my shopping list.")
+print(shopping.list)                                          # {'milk': 1, 'eggs': 6}
+print(chat.say("What's on it now?"))
+```
+
+To see what it does as it does it, use `steps` in place of `say`:
+
+```python
+for step in chat.steps("Put bread on it too."):
+    match step:
+        case str():                 print(step, end="")       # the answer, as it's written
+        case tensrun.ToolCall():    print(f"[{step}]")        # [add(count=1, item='bread')]
+        case tensrun.ToolResult():  print(step.error or "done")
+```
+
+**Don't trust what a model asks for.** It can misread you, or follow instructions hidden in a web page or a file a tool gave it. Every function you put in `tools` may be
+called, with any arguments that fit its hints. So check them in the function, and use `allow` to say no before a call is made:
+
+```python
+from pathlib import Path
+from typing import Annotated
+
+downloads = Path.home() / "Downloads"
+
+def list_files(pattern: Annotated[str, "such as *.log"]) -> list[str]:
+    """The names of the files in the downloads folder."""
+    return [f.name for f in downloads.glob(pattern)]
+
+def delete_file(name: str) -> None:
+    """Deletes a file from the downloads folder."""
+    (downloads / Path(name).name).unlink()
+
+chat = tensrun.chat(model, tools=[list_files, delete_file], allow=lambda call: call.name == "list_files")
+print(chat.say("Delete old.log from my downloads."))          # it isn't deleted
+```
+
+`allow` gets the call (`call.name`, `call.arguments`) and returns `True` or `False`. The model is told if you said no. In a terminal, you could ask yourself:
+`allow=lambda call: input(f"{call}? [y/N] ") == "y"`.
+
+If a function raises an exception, the model is told and can try something else. `raise_tool_errors=True` raises it in your program instead. A model that keeps asking for
+tools without answering is stopped after 20 rounds with `tensrun.TooManyRounds` (`max_rounds` changes that). Small models vary a lot in how well they use tools, so if yours
+doesn't, try another. `schema` can't be used together with tools.
+
 ## What's in it
 
 | | |
 |---|---|
 | `run(model, prompt)` | ask one thing and get the answer as text |
-| `chat(model, system=None)` | a conversation: `say()`, `messages`, `reply`, `reset()` |
+| `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `reply`, `reset()` |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
 | `embed(model, text)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it |
 | `models(search="")` | the models on your computer: `name`, `path`, `size`, `quant` |
@@ -71,13 +151,14 @@ print(tensrun.run("qwen3 0.6", "Sam turned 30 last week.", schema=person))      
 
 ## Using it with tenslib
 
-[tenslib](https://pypi.org/project/tenslib/) is the library that does the work here. It gives you everything a model can do, such as tools and JSON answers, and you can use the
+[tenslib](https://pypi.org/project/tenslib/) is the library that does the work here. It gives you everything a model can do, and you can use the
 two together. `load` gives you an ordinary `tenslib.Model`, and every function here takes one in place of a name:
 
 ```python
 model = tensrun.load("qwen3 0.6")
-reply = model.chat([{"role": "user", "content": "Is it raining in Paris?"}], tools=[...])     # tenslib
-print(tensrun.run(model, "And in one word?"))                                                # tensrun, the same model
+reply = model.chat([{"role": "user", "content": "Why is the sky blue?"}])     # tenslib
+print(reply.content, reply.usage)
+print(tensrun.run(model, "Why is the sky red at sunset?"))                    # tensrun, the same model
 ```
 
 So start here, and use tenslib directly for the parts that need more.
