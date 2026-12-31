@@ -1,0 +1,39 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "tensrun"
+version = "0.1.0"
+description = "AI models on your own machine, the easy way: ask one, chat with it, or serve it to other programs."
+readme = "README.md"
+license = "MIT OR Apache-2.0"
+license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
+authors = [{ name = "Nick Reynolds (goldnode)" }]
+# 3.11 is tenstag's oldest.
+requires-python = ">=3.11"
+# tenslib runs the models, tenstag finds them. 0.2 is the first tenslib with a server, pictures and tensrun's names for options.
+dependencies = ["tenslib>=0.2,<0.3", "tenstag>=0.4.1,<0.5"]
+keywords = ["llm", "gguf", "chat", "local", "inference"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.urls]
+Homepage = "https://tensrun.org"
+Repository = "https://github.com/tenslib/tensrun-python"
+Changelog = "https://github.com/tenslib/tensrun-python/blob/main/CHANGELOG.md"
+"goldnode's models" = "https://huggingface.co/goldnode"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+tensrun = ["py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

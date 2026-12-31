@@ -1,0 +1,31 @@
+"""tensrun for Python: AI models on your own machine, the easy way.
+
+>>> import tensrun
+>>> print(tensrun.run("qwen3 0.6", "Why is the sky blue?"))
+>>> chat = tensrun.chat("qwen3 0.6")
+>>> print(chat.say("My name is Sam."))
+>>> print(chat.say("What's my name?"))
+
+The functions are named after the commands of the program tensrun, and take a model as it does: a file, a Hugging Face name, or a
+few words of the name of a model that is already on the machine. The work is done by the package ``tenslib``, in this
+process, and the models are its own: ``load`` gives the ``tenslib.Model`` behind a name, and every function here also takes
+one, so the two are used together without loading anything twice.
+"""
+
+from importlib.metadata import PackageNotFoundError, version
+
+from tenslib import RequestError, TenslibError
+
+from tensrun._chat import Chat, chat, run
+from tensrun._models import Installed, ModelNotFound, load, models, pull, unload
+from tensrun._others import embed, rerank, serve
+
+try:
+    __version__ = version("tensrun")
+except PackageNotFoundError:  # run from a source tree that was never installed
+    __version__ = "0+unknown"
+
+__all__ = [
+    "run", "chat", "Chat", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "ModelNotFound", "RequestError", "TenslibError",
+    "__version__",
+]

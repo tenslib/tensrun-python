@@ -1,0 +1,35 @@
+# The check for each push of main and each pull request, on Linux, macOS and Windows with the oldest and a newer Python: the tests, with tenslib
+# and tenstag from PyPI. (macOS runs for pull requests only: the matrix below says why.)
+name: check
+on:
+  push:
+    # main alone: a release branch is checked by its pull request's run (a run for its push as well was a
+    # second check of the same commit, which once waited on a macOS runner for half an hour).
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        # macOS on pull requests only: the push of main that follows a release's pull request is the same commit, and
+        # its second macOS run waited in GitHub's queue (the macOS make check is also run before a release).
+        os: ${{ fromJSON(github.event_name == 'pull_request' && '["ubuntu-latest", "macos-latest", "windows-latest"]' || '["ubuntu-latest", "windows-latest"]') }}
+        python: ["3.11", "3.13"]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: the tests
+        run: |
+          python -m pip install --quiet '.[test]'
+          python -m pytest -q
+        shell: bash
