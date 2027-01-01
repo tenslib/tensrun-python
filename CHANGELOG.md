@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.2
+
+- `extract(model, text, Person)`: what a text or a picture says as an object of your own class. It takes dataclasses, `TypedDict`s and Pydantic models, lists of
+  them, and plain types such as `Literal`.
+- Tools can take a `datetime.date`. An argument the model gives as null, where the function has a default that isn't None, is now left to the default.
+- A model file that has been written again since it was opened is opened again, and no longer answered by the old one.
+- A few words of a name find the current version of a model when an older one is still in the Hugging Face cache. They were refused as fitting two models.
+- [Tutorials](https://github.com/tenslib/tensrun-python/blob/main/docs/README.md), from a first answer to a program that answers from your own documents. Each ends with a
+  whole program to copy.
+
 ## 0.1.1
 
 - Tools: `run` and `chat` take `tools=[...]`, ordinary Python functions the model may call to find its answer. Their names, docstrings and type hints are all

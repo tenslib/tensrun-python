@@ -1,6 +1,6 @@
 # tensrun for Python
 
-Run AI models on your own computer from Python, the easy way.
+Run LLM models locally from Python.
 
 ```bash
 pip install tensrun
@@ -21,6 +21,20 @@ print(tensrun.run("goldnode/gemma-4-E2B-it-gnde-GGUF:Q4_K_S", "Why is the sky bl
 
 It uses your NVIDIA graphics card if you have one, or the graphics in an Apple silicon Mac, and your processor if not. The models run inside your own Python
 program, so there's nothing else to install or start. It never stops to ask you a question, and doesn't save anything from your chats.
+
+## Tutorials
+
+This page is the short tour. The [tutorials](https://github.com/tenslib/tensrun-python/blob/main/docs/README.md) go further, and each one ends with a whole program you can copy:
+
+- [Getting started](https://github.com/tenslib/tensrun-python/blob/main/docs/getting-started.md), and choosing a model that suits your computer
+- [Build a chat assistant](https://github.com/tenslib/tensrun-python/blob/main/docs/chat-assistant.md) that can carry on tomorrow
+- [Ask questions about your own documents](https://github.com/tenslib/tensrun-python/blob/main/docs/ask-your-documents.md)
+- [Turn messages into a spreadsheet](https://github.com/tenslib/tensrun-python/blob/main/docs/text-to-spreadsheet.md)
+- [Let a model use your functions](https://github.com/tenslib/tensrun-python/blob/main/docs/tools.md), and ask you first
+- [Work with pictures](https://github.com/tenslib/tensrun-python/blob/main/docs/pictures.md), receipts included
+- [Use it from other programs](https://github.com/tenslib/tensrun-python/blob/main/docs/serve.md), in place of OpenAI
+- [Make it faster, or fit a bigger model](https://github.com/tenslib/tensrun-python/blob/main/docs/faster.md)
+- [Going further with tenslib](https://github.com/tenslib/tensrun-python/blob/main/docs/going-further.md)
 
 ## Chatting
 
@@ -46,7 +60,78 @@ print(tensrun.run("qwen3 0.6", "Sam turned 30 last week.", schema=person))      
 
 - **Pictures** need a model that can see, and the file that does the seeing (its name has `mmproj` in it). If that's beside the model or in the same Hugging Face
   repository, it's found for you. If it's in another one, name it: `projector="org/name:mmproj-F16.gguf"`.
-- **`schema`** makes the answer JSON that fits, ready for `json.loads`. It takes a JSON schema or a Pydantic model.
+- **`schema`** makes the answer JSON that fits, ready for `json.loads`. It takes a JSON schema or a Pydantic model. For an object instead of
+  JSON text, use `extract`:
+
+## Text into objects
+
+Describe what you want as a class, and `extract` finds it in a text and fills it in:
+
+```python
+from dataclasses import dataclass
+import tensrun
+
+model = "goldnode/Nemotron-3.5-Bolt-E2B-gnde-GGUF:Q4_K_S"      # 2.5 GB
+
+@dataclass
+class Person:
+    name: str
+    age: int | None = None
+    city: str | None = None
+
+person = tensrun.extract(model, "Alice moved to Leeds last week.", Person)
+print(person)           # Person(name='Alice', age=None, city='Leeds')
+print(person.city)      # Leeds
+```
+
+**If the text might not say something, add `| None` or a default.** You get that when it isn't there. With a plain `age: int` the model has to write a number, so
+it makes one up.
+
+Ask for a list to get everyone in the text, or for a `Literal` to sort texts into kinds:
+
+```python
+from typing import Literal
+
+for person in tensrun.extract(model, "Arthur is 41, his daughter Matilda is 9, and Merlin next door has just turned 70.", list[Person]):
+    print(person.name, person.age)
+
+for message in ["The app closes when I open it.", "Can I pay by card?", "I want my money back."]:
+    print(tensrun.extract(model, message, Literal["bug", "question", "refund"]))      # bug, question, refund
+```
+
+Classes can hold other classes, lists and dates. The model sees the names of your fields, so clear ones help. Where a name isn't enough, say more with `Annotated`:
+
+```python
+from datetime import date
+from typing import Annotated
+
+@dataclass
+class Item:
+    name: str
+    quantity: int
+    price: Annotated[float, "for one"]
+
+@dataclass
+class Order:
+    customer: str
+    placed: date
+    items: list[Item]
+    express: bool = False
+
+email = """Hello, it's Mr. Toad! On 3 November 2026 I ordered two pairs of driving goggles at 24.50 each and a
+road map for 3.99. I paid extra for next-day delivery, and I can hardly wait."""
+
+order = tensrun.extract(model, email, Order)
+print(order.customer, order.placed, order.express)      # Mr. Toad 2026-11-03 True
+print(sum(item.quantity * item.price for item in order.items))      # 52.99
+```
+
+- **Pydantic** models work too, with their own checks, and so do `TypedDict`s.
+- **Pictures** work with a model that can see: `tensrun.extract(model, "", Receipt, images=["receipt.png"])`.
+- **`system`** is for anything else the model should know, such as `system="Prices are in euros."`
+- **If the answer doesn't fit** or is cut off, you get a `ValueError`, never a half-filled object.
+- **What fits can still be wrong**, more often with small models, so check anything that matters.
+- **Reasoning is off** here, even for models that usually think first, as it's much slower. If a text is hard to follow, try `thinking=True`.
 
 ## Tools
 
@@ -134,6 +219,7 @@ doesn't, try another. `schema` can't be used together with tools.
 |---|---|
 | `run(model, prompt)` | ask one thing and get the answer as text |
 | `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `reply`, `reset()` |
+| `extract(model, text, Person)` | get what a text says as an object of your own class |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
 | `embed(model, text)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it |
 | `models(search="")` | the models on your computer: `name`, `path`, `size`, `quant` |

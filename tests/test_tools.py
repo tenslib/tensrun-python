@@ -418,3 +418,19 @@ def test_a_result_that_is_no_json_is_the_tools_error():
 
     result, _ = Tools([give], None, False).run(tensrun.ToolCall("give", {}), None)
     assert isinstance(result.error, TypeError) and "object" in result.text
+
+
+def test_a_conversation_can_be_saved_and_carried_on(tiny, scripted):
+    """``messages`` is JSON as it stands, with the calls of tools in it, and another chat goes on from it."""
+
+    def add(item: str) -> int:
+        return 1
+
+    scripted.replies = [calls(("add", {"item": "K\u00f6ln"})), "Done.", "Bread."]
+    chat = tensrun.chat(tiny, system="Be brief.", tools=[add], **CPU)
+    chat.say("Add it.")
+    later = tensrun.chat(tiny, **CPU)
+    later.messages = json.loads(json.dumps(chat.messages))
+    assert later.messages == chat.messages
+    assert later.say("What was it?") == "Bread."
+    assert scripted.asked[-1][0] == [*chat.messages, {"role": "user", "content": "What was it?"}]

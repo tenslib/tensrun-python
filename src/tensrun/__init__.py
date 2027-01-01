@@ -1,4 +1,4 @@
-"""tensrun for Python: AI models on your own machine, the easy way.
+"""tensrun for Python: run LLM models locally.
 
 >>> import tensrun
 >>> print(tensrun.run("qwen3 0.6", "Why is the sky blue?"))
@@ -17,6 +17,7 @@ from importlib.metadata import PackageNotFoundError, version
 from tenslib import RequestError, TenslibError
 
 from tensrun._chat import Chat, chat, run
+from tensrun._extract import extract
 from tensrun._models import Installed, ModelNotFound, load, models, pull, unload
 from tensrun._others import embed, rerank, serve
 from tensrun._tools import ToolCall, ToolResult, TooManyRounds
@@ -27,7 +28,7 @@ except PackageNotFoundError:  # run from a source tree that was never installed
     __version__ = "0+unknown"
 
 __all__ = [
-    "run", "chat", "Chat", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "ModelNotFound", "RequestError", "TenslibError",
+    "run", "chat", "Chat", "extract", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "ModelNotFound", "RequestError", "TenslibError",
     "ToolCall", "ToolResult", "TooManyRounds",
     "__version__",
 ]

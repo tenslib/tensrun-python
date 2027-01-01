@@ -79,7 +79,12 @@ def find(name: str | os.PathLike[str] | Installed, download: bool = True) -> Pat
     try:
         entry = library.resolve(text)
     except tenstag.Ambiguous as e:
-        raise ModelNotFound(str(e), e.candidates) from None
+        # When a repository changes, the version from before stays in the cache beside the new one, as org/name:Q4_K_M@<commit>.
+        # Where those are all there is to choose from, the current one is meant.
+        current = {c.partition("@")[0] for c in e.candidates}
+        if len(current) != 1 or not current.issubset(e.candidates):
+            raise ModelNotFound(str(e), e.candidates) from None
+        entry = library.resolve(current.pop())
     except tenstag.NotFound as e:
         target = library.locations.names.get(text, text)
         if tenstag.HubRef.parse(target) is None:
@@ -149,12 +154,19 @@ class _Open:
     path: Path
     options: dict[str, Any]
     model: tenslib.Model
+    version: list[tuple[str, int, int]]
 
 
 # The models kept open, one for each use: writing ("chat"), "embed" and "rerank", so that a program that searches with one model and
 # answers with another does not load them again at every turn.
 _open: dict[str, _Open] = {}
 _lock = threading.RLock()
+
+
+def _version(path: Path) -> list[tuple[str, int, int]]:
+    """What tells a model's files from those that were at its path before: a program that makes models writes one name over and over."""
+    files = sorted(path.iterdir()) if path.is_dir() else [path]
+    return [(f.name, s.st_size, s.st_mtime_ns) for f in files for s in [f.stat()]]
 
 
 def unknown(names: Iterable[str], known: Iterable[str], what: str) -> TypeError:
@@ -193,13 +205,14 @@ def open_model(
         raise unknown(set(options) - OPTIONS, OPTIONS, f"an option of a model (those are {', '.join(sorted(OPTIONS))})")
     with _lock:
         path = find(name, download)
+        version = _version(path)
         options = {k: _file(v, download) if k in ("projector", "mmproj", "draft") else v for k, v in options.items()}
         if options.get("projector") is True or options.get("mmproj") is True:
             options.pop("mmproj", None)
             options["projector"] = _projector(path, download)
         sees = options.get("projector") or options.get("mmproj")
         for kept in _open.values():
-            if kept.path != path or any(kept.options.get(k) != v for k, v in options.items()):
+            if kept.path != path or kept.version != version or any(kept.options.get(k) != v for k, v in options.items()):
                 continue
             if not see or kept.options.get("projector") or kept.options.get("mmproj"):
                 return kept.model
@@ -212,7 +225,7 @@ def open_model(
         for other in [u for u, o in _open.items() if u == use or o.path == path]:
             del _open[other]
         model = tenslib.Model(path, **options)
-        _open[use] = _Open(path, dict(options), model)
+        _open[use] = _Open(path, dict(options), model, version)
         return model
 
 

@@ -1,4 +1,5 @@
 import json
+import os
 import urllib.request
 import weakref
 
@@ -41,6 +42,22 @@ def test_a_name_that_means_none_or_several_is_said():
     with pytest.raises(tensrun.ModelNotFound) as several:
         tensrun.run("f32", "Hi")
     assert len(several.value.candidates) == 2
+
+
+def test_an_older_version_in_the_cache_is_passed_over(tiny, tmp_path):
+    folder = tmp_path / "hub" / "models--test--apple"
+    now = (folder / "refs" / "main").read_text()
+    for old in ("a" * 40, "b" * 40):
+        (folder / "snapshots" / old).mkdir()
+        (folder / "snapshots" / old / "apple-F32.gguf").write_bytes(tiny.read_bytes())
+    assert len(tensrun.models("apple")) == 3
+    for name in ("apple", "test/apple", "test/apple:F32"):
+        assert tensrun._models.find(name).parent.name == now
+    # An older one is still there for who asks for it, and two models are still two.
+    assert tensrun._models.find("test/apple:F32@" + "a" * 40).parent.name == "a" * 40
+    with pytest.raises(tensrun.ModelNotFound) as several:
+        tensrun._models.find("test")
+    assert len(several.value.candidates) == 4
 
 
 def test_only_a_hugging_face_name_is_downloaded_and_once(monkeypatch, tiny):
@@ -268,3 +285,29 @@ def test_a_full_context_is_said_and_the_chat_goes_on():
     assert len(chat.messages) % 2 == 0
     chat.reset()
     assert len(chat.say("Hello there")) == 6
+
+
+def test_a_file_written_again_is_opened_again(tiny, tmp_path):
+    file = tmp_path / "mine.gguf"
+    file.write_bytes(tiny.read_bytes())
+    first = tensrun.load(file, **CPU)
+    assert tensrun.load(file) is first
+    new = tmp_path / "new.gguf"
+    new.write_bytes(tiny.read_bytes())
+    os.utime(new, ns=(1, 1))
+    try:
+        new.replace(file)
+    except PermissionError:
+        pytest.skip("this system keeps the file of an open model as it is")      # Windows: see the next test
+    second = tensrun.load(file)
+    assert second is not first
+    assert tensrun.load(file) is second
+
+
+def test_after_unload_the_file_may_be_written_again(tiny, tmp_path):
+    # What a program that makes one file over and over does on Windows, where the file of an open model can't be written.
+    file = tmp_path / "mine.gguf"
+    for _ in range(3):
+        file.write_bytes(tiny.read_bytes())
+        assert len(tensrun.run(file, "Hello", **CPU, **LETTERS)) == 6
+        tensrun.unload()

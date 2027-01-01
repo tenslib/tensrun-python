@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import collections.abc
 import dataclasses
+import datetime
 import enum
 import inspect
 import json
@@ -199,7 +200,7 @@ def _parts(hint: Any) -> tuple[Any, tuple[Any, ...]]:
 
 def _takes_none(hint: Any) -> bool:
     kind, args = _parts(hint)
-    if kind is typing.Annotated:
+    if kind in (typing.Annotated, typing.Required, typing.NotRequired):
         return _takes_none(args[0])
     return hint in (None, type(None), Any) or (kind is typing.Union and any(_takes_none(a) for a in args))
 
@@ -212,6 +213,16 @@ def _without_none(hint: Any) -> Any:
         return Annotated[(_without_none(args[0]), *args[1:])]
     rest = [a for a in args if a not in (None, type(None))] if kind is typing.Union else []
     return typing.Union[tuple(rest)] if rest else hint
+
+
+def _with_none(hint: Any) -> Any:
+    """The hint with None as one of its choices, and what is said about it still about the whole."""
+    kind, args = _parts(hint)
+    if kind in (typing.Required, typing.NotRequired):
+        return _with_none(args[0])
+    if kind is typing.Annotated:
+        return Annotated[(_with_none(args[0]), *args[1:])]
+    return hint if _takes_none(hint) else typing.Optional[hint]
 
 
 def _is_pydantic(hint: Any) -> bool:
@@ -230,37 +241,43 @@ def _members(hint: Any, where: str) -> tuple[dict[str, Any], list[str]] | None:
     return None
 
 
-def _schema(hint: Any, where: str, inside: tuple[Any, ...]) -> dict[str, Any]:
-    """The JSON schema of a type hint. ``inside``: the classes it is a part of, as one that holds itself has no end.
+def _schema(hint: Any, where: str, inside: tuple[Any, ...], every: bool = False) -> dict[str, Any]:
+    """The JSON schema of a type hint. ``inside``: the classes it is a part of, as one that holds itself has no end. ``every``: a field
+    that may be left out is asked for all the same, with null for leaving it out. A model that fills in a form does better so: it
+    writes 0 for an age it was not told where it is only offered a number.
 
     The chat templates that show it to the models read little of JSON schema: Gemma's passes over ``anyOf``, and over ``enum`` without
     a ``type``. So each has a type wherever there is one to give."""
     kind, args = _parts(hint)
     if kind is typing.Annotated:
-        schema = _schema(args[0], where, inside)
+        schema = _schema(args[0], where, inside, every)
         # Text beside the type, or what has one, as Pydantic's Field(description=...).
         says = [t for t in (a if isinstance(a, str) else getattr(a, "description", None) for a in args[1:]) if isinstance(t, str)]
+        if args[0] is datetime.date and says:
+            says.append(f"({schema['description']})")
         return {**schema, "description": " ".join(says)} if says else schema
     if kind in (typing.Required, typing.NotRequired):
-        return _schema(args[0], where, inside)
+        return _schema(args[0], where, inside, every)
     if hint is Any:
         return {}
     if hint is None:
         return {"type": "null"}
     if isinstance(hint, type) and hint in _PLAIN:
         return {"type": _PLAIN[hint]}
+    if hint is datetime.date:
+        return {"type": "string", "format": "date", "description": "YYYY-MM-DD"}
     if kind is typing.Literal:
         return _choices(args, hint, where)
     if isinstance(hint, type) and issubclass(hint, enum.Enum):
         return _choices([m.value for m in hint], hint, where)
     if kind is typing.Union:
-        options = [_schema(a, where, inside) for a in args]
+        options = [_schema(a, where, inside, every) for a in args]
         kinds = [o["type"] for o in options if o.keys() == {"type"}]
         return {"type": kinds} if len(kinds) == len(options) and len(set(kinds)) == len(kinds) else {"anyOf": options}
     if kind in _LISTS or (kind is tuple and (not args or (len(args) == 2 and args[1] is ...))):
-        return {"type": "array", **({"items": _schema(args[0], where, inside)} if args else {})}
+        return {"type": "array", **({"items": _schema(args[0], where, inside, every)} if args else {})}
     if kind in _DICTS and (not args or args[0] is str):
-        return {"type": "object", **({"additionalProperties": _schema(args[1], where, inside)} if args else {})}
+        return {"type": "object", **({"additionalProperties": _schema(args[1], where, inside, every)} if args else {})}
     if hint in inside:
         raise TypeError(f"{where}: {hint.__name__} holds itself, which can't be described to a model")
     if _is_pydantic(hint):
@@ -268,12 +285,12 @@ def _schema(hint: Any, where: str, inside: tuple[Any, ...]) -> dict[str, Any]:
         return _without_refs(whole, whole.get("$defs", {}), where, ())
     if (members := _members(hint, where)) is not None:
         fields, needed = members
-        plain = {n: h if n in needed else _without_none(h) for n, h in fields.items()}
-        schema = _object({n: _schema(h, f"{where}.{n}", (*inside, hint)) for n, h in plain.items()}, needed)
+        asked = {n: h if n in needed else _with_none(h) if every else _without_none(h) for n, h in fields.items()}
+        schema = _object({n: _schema(h, f"{where}.{n}", (*inside, hint), every) for n, h in asked.items()}, list(asked) if every else needed)
         # A dataclass without a docstring has its signature for one, which says nothing more.
         about = hint.__doc__ or ""
         return {**schema, "description": inspect.cleandoc(about)} if about and not about.startswith(f"{hint.__name__}(") else schema
-    raise TypeError(f"{where}: {_named(hint)} can't be described to a model. str, int, float, bool, list, dict, Literal and dataclasses can")
+    raise TypeError(f"{where}: {_named(hint)} can't be described to a model. str, int, float, bool, date, list, dict, Literal and dataclasses can")
 
 
 def _choices(values: Sequence[Any], hint: Any, where: str) -> dict[str, Any]:
@@ -310,7 +327,9 @@ def _fields(given: Any, hints: dict[str, Any], required: Sequence[str], where: s
         raise TypeError(f"{where}: missing {', '.join(missing)}")
     if extra := [n for n in given if n not in hints]:
         raise TypeError(f"{where}: there is no {', '.join(extra)}. There are: {', '.join(hints) or 'none'}")
-    return {n: _value(v, hints[n], f"{where}.{n}") for n, v in given.items()}
+    # A null for what may be left out, and is never None, is a way of leaving it out.
+    said = {n: v for n, v in given.items() if v is not None or n in required or _takes_none(hints[n])}
+    return {n: _value(v, hints[n], f"{where}.{n}") for n, v in said.items()}
 
 
 def _value(given: Any, hint: Any, where: str) -> Any:
@@ -342,6 +361,9 @@ def _value(given: Any, hint: Any, where: str) -> Any:
     elif hint is Path:
         if isinstance(given, str):
             return Path(given)
+    elif hint is datetime.date:
+        if isinstance(given, str) and re.fullmatch(r"\d{4}-\d\d-\d\d", given):
+            return datetime.date.fromisoformat(given)
     elif kind is typing.Literal:
         for choice in args:
             plain = choice.value if isinstance(choice, enum.Enum) else choice
@@ -368,6 +390,8 @@ def _wanted(hint: Any) -> str:
     kind, args = _parts(hint)
     if kind is typing.Literal:
         return "one of " + ", ".join(json.dumps(a, default=_plain, ensure_ascii=False) for a in args)
+    if hint is datetime.date:
+        return "a date as YYYY-MM-DD"
     if isinstance(hint, type) and hint in _PLAIN:
         return f"a JSON {_PLAIN[hint]}"
     return _named(hint)

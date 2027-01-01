@@ -60,6 +60,13 @@ def _said(text: str, images: Images) -> str | list[dict[str, Any]]:
     return [*parts, {"type": "text", "text": text}] if parts else text
 
 
+def seeing(model: Name, images: Images, settings: dict[str, Any]) -> dict[str, Any]:
+    """The settings of a chat whose first message has these pictures: with its projector from the start, so that it is not opened twice."""
+    if images and not isinstance(model, tenslib.Model) and not settings.keys() & {"projector", "mmproj"}:
+        return {**settings, "projector": True}
+    return settings
+
+
 class Chat:
     """A conversation with a model, which remembers what was said (``chat`` makes one).
 
@@ -294,11 +301,8 @@ def run(
 
     ``images``: pictures to show it with the prompt (PNG or JPEG files, or their bytes), for a model that can see. The rest is
     ``chat``'s, ``tools`` among them."""
-    if images and not isinstance(model, tenslib.Model) and not settings.keys() & {"projector", "mmproj"}:
-        # Opened with its projector from the start, not opened twice.
-        settings["projector"] = True
     asked = Chat(
         model, system=system, tools=tools, allow=allow, max_rounds=max_rounds, raise_tool_errors=raise_tool_errors, download=download,
-        max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings,
+        max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **seeing(model, images, settings),
     )
     return asked.say(prompt, images=images, stream=stream)
