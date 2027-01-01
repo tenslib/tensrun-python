@@ -64,6 +64,24 @@ def _said(text: str, images: Images) -> str | list[dict[str, Any]]:
     return [*parts, {"type": "text", "text": text}] if parts else text
 
 
+# A model that is held to a schema it has not seen doesn't know what is asked: it may write blank space until it is cut off. "On one line"
+# is for gemma-4-E2B, which did that between two fields, later in a chat.
+_FITS = "Answer as JSON, on one line, that fits this schema:"
+
+
+def _shown(messages: list[dict[str, Any]], schema: Any) -> list[dict[str, Any]]:
+    """The messages with the schema after the last of them, the question. (Not in a system message: some templates take none, and a
+    conversation would be read again from its beginning.)"""
+    *before, last = messages
+    asked = f"{_FITS}\n{json.dumps(schema, ensure_ascii=False)}"
+    content = last["content"]
+    if isinstance(content, str):
+        content = f"{content}\n\n{asked}"
+    else:
+        content = [*content, {"type": "text", "text": asked}]
+    return [*before, {**last, "content": content}]
+
+
 # A summary in place of what was forgotten is a question and its answer, since every model's template takes those (a second system
 # message, or any, not all do), and the conversation can be saved and carried on with it. The first words tell it from the person's own.
 _SUMMARY = "This is a summary of what we said earlier:"
@@ -102,6 +120,9 @@ class Chat:
     ``model`` is the ``tenslib.Model`` it talks to, ``messages`` the conversation so far as OpenAI's messages (a list that may
     be changed), with the calls of tools and their results, ``forgotten`` the messages that ``when_full`` took out of it, and ``reply``
     the last reply whole: a ``tenslib.Reply``, with what a reasoning model thought and the token counts."""
+
+    # Whether a message with a schema shows it to the model; ``extract`` says it in its own words.
+    _shows_schema = True
 
     def __init__(
         self, model: Name, *, system: str | None = None, tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20,
@@ -281,14 +302,18 @@ class Chat:
         """The model's replies, and the calls between them, until one is an answer. Each is added to ``new``, which is a conversation
         that can go on wherever this stops: every call in it has a result. What is forgotten on the way goes from ``kept`` to ``gone``."""
         offered = self._tools.request()
+        schema = request.get("json_schema") if self._shows_schema else None
         rounds = 0
         while True:
             written: list[str] = []
             makes_room = self._when_full != "error"
             if makes_room:
                 self._make_room(kept, new, gone, request, full=False)
+            sent = [*kept, *new]
+            if schema is not None and new[-1]["role"] == "user":
+                sent = _shown(sent, schema)
             try:
-                with self.model.chat([*kept, *new], stream=True, **request, **offered) as stream:
+                with self.model.chat(sent, stream=True, **request, **offered) as stream:
                     try:
                         for piece in stream:
                             if piece.kind == "answer":
@@ -383,7 +408,8 @@ def chat(
     - ``max_tokens``: its greatest length in tokens (about three quarters of a word each);
     - ``temperature``: how freely it writes; 0 gives the likeliest answer, the same each time;
     - ``thinking``: whether a reasoning model reasons first (its own habit where not said);
-    - ``schema``: a JSON schema, or a Pydantic model's class, that the answer must fit: it is then JSON text.
+    - ``schema``: a JSON schema, or a Pydantic model's class, that the answer must fit: it is then JSON text. The model is shown
+      it after your text, which ``messages`` keeps as you gave it.
 
     ``settings``: any option of the model (``device``, ``ctx``, ...: see ``load``), and any other setting of a reply by OpenAI's name
     (``seed``, ``stop``, ``top_p``, ...). One that is neither is an error."""

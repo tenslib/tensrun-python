@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.5
+
+- `schema=` shows the model the schema as well as holding it to it. Some models came back with an empty answer when your question didn't mention JSON.
+
 ## 0.1.4
 
 - `embed(model, texts, numpy=True)` gives a NumPy array with a row for each text, which makes searching a large collection much faster. It needs tenslib 0.2.2, and

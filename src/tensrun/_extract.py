@@ -62,6 +62,7 @@ def extract(
         model, system=f"{system}\n\n{asked}" if system else asked, download=download, max_tokens=max_tokens, temperature=temperature,
         thinking=thinking, **seeing(model, images, settings),
     )
+    chat._shows_schema = False      # it is in the system message
     written = chat.say(text, images=images, schema=schema)
     if chat.reply is not None and chat.reply.finish_reason == "length":
         raise ValueError(f"the answer was cut off before its end: a greater max_tokens or ctx allows more. It began {written[:200]!r}")

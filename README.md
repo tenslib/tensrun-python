@@ -73,8 +73,8 @@ print(tensrun.run("qwen3 0.6", "Sam turned 30 last week.", schema=person))      
 
 - **Pictures** need a model that can see, and the file that does the seeing (its name has `mmproj` in it). If that's beside the model or in the same Hugging Face
   repository, it's found for you. If it's in another one, name it: `projector="org/name:mmproj-F16.gguf"`.
-- **`schema`** makes the answer JSON that fits, ready for `json.loads`. It takes a JSON schema or a Pydantic model. For an object instead of
-  JSON text, use `extract`:
+- **`schema`** makes the answer JSON that fits, ready for `json.loads`. It takes a JSON schema or a Pydantic model. The model sees it too, so there's no
+  need to mention JSON in your question. For an object instead of JSON text, use `extract`:
 
 ## Text into objects
 
@@ -276,7 +276,7 @@ It needs Python 3.11 or later. It's a spare time project, so if something doesn'
 
 ## Licence
 
-Copyright (c) 2026 Nick Reynolds (goldnode) and contributors.
+Copyright (c) 2026-2027 Nick Reynolds (goldnode) and contributors.
 
 Licensed under either of the Apache License, Version 2.0 ([LICENSE-APACHE](https://github.com/tenslib/tensrun-python/blob/main/LICENSE-APACHE)) or the MIT licence
 ([LICENSE-MIT](https://github.com/tenslib/tensrun-python/blob/main/LICENSE-MIT)), at your option.

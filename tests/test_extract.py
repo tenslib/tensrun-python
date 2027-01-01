@@ -148,3 +148,41 @@ def test_a_tool_takes_dates_and_nulls():
 
     call, wrong = Tools([book], None, False).read({"id": "1", "function": {"name": "book", "arguments": '{"day": "2027-03-09", "nights": null}'}})
     assert wrong is None and call.arguments == {"day": date(2027, 3, 9)}
+
+
+def test_a_schema_is_shown_after_the_question(tiny, answers):
+    schema = {"type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}
+    shown = f"Answer as JSON, on one line, that fits this schema:\n{json.dumps(schema)}"
+    answers.says = {"name": "Mole"}
+    chat = tensrun.chat(tiny, system="You are Ratty.", **CPU)
+    assert json.loads(chat.say("Who came to the river?", schema=schema)) == {"name": "Mole"}
+    messages, request = answers.asked
+    assert request["json_schema"] == schema
+    assert messages == [{"role": "system", "content": "You are Ratty."}, {"role": "user", "content": f"Who came to the river?\n\n{shown}"}]
+    # It is not kept, and the next question has none.
+    assert [m["content"] for m in chat.messages] == ["You are Ratty.", "Who came to the river?", '{"name": "Mole"}']
+    chat.say("And then?")
+    assert [m["content"] for m in answers.asked[0]] == ["You are Ratty.", "Who came to the river?", '{"name": "Mole"}', "And then?"]
+    # Given to the chat, it is for every question.
+    chat = tensrun.chat(tiny, schema=schema, **CPU)
+    for question in ("One?", "Two?"):
+        chat.say(question)
+        assert answers.asked[0][-1]["content"] == f"{question}\n\n{shown}"
+    assert answers.asked[0][0]["content"] == "One?"
+
+
+def test_extract_shows_its_schema_once(tiny, answers):
+    answers.says = {"name": "lamp", "price": 24}
+    tensrun.extract(tiny, "A lamp for 24.", Item, **CPU)
+    assert json.dumps(answers.asked[0]).count("fits this schema") == 1 and answers.asked[0][-1]["content"] == "A lamp for 24."
+
+
+def test_a_schema_with_a_picture(tiny, answers, tmp_path):
+    (tmp_path / "a.png").write_bytes(b"\x89PNG")
+    chat = tensrun.chat(tiny, **CPU)
+    chat._sees = True
+    answers.says = {"what": "a boat"}
+    chat.say("What is it?", images=tmp_path / "a.png", schema={"type": "object"})
+    parts = answers.asked[0][-1]["content"]
+    assert [p["type"] for p in parts] == ["image_url", "text", "text"] and parts[-1]["text"].endswith('{"type": "object"}')
+    assert len(chat.messages[0]["content"]) == 2
