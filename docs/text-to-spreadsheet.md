@@ -1,5 +1,7 @@
 # Turn messages into a spreadsheet
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/text-to-spreadsheet.ipynb)
+
 This page takes a pile of messages sent to a small shop and turns them into a CSV file you can open in any spreadsheet: who wrote, what about, which order, and
 what needs doing. Then it does the same for a whole chapter of a book.
 

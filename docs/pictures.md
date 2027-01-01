@@ -1,5 +1,7 @@
 # Work with pictures
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/pictures.ipynb)
+
 Some models can see. You can ask them what's in a photo, have them describe a whole folder, or get them to read a pile of receipts into a spreadsheet. This page
 does all three.
 

@@ -87,29 +87,40 @@ Nothing is saved unless you do it yourself.
 ## 6. When the conversation gets too long
 
 A model can only read so much at once, which is called its context. When a conversation outgrows it, you get an error, because only you know what can be
-forgotten. The simplest rule is to forget the oldest question and answer, and try again:
+forgotten. `when_full` says what to do instead:
 
 ```python
-def say(chat, text):
-    """chat.say, piece by piece, forgetting the oldest messages when there's no more room."""
-    while True:
-        try:
-            yield from chat.say(text, stream=True)
-            return
-        except tensrun.RequestError as error:
-            oldest = 1 if chat.system else 0      # the system message stays
-            if error.type != "exceed_context_size_error" or len(chat.messages) <= oldest:
-                raise
-            del chat.messages[oldest:oldest + 2]
+SYSTEM = "You are a friendly travel agent. Answer in about fifty words."
 
-small = tensrun.chat(MODEL, system="Answer in about fifty words.", ctx=400, thinking=False)      # very little room, to see it happen
-for animal in ["cats", "owls", "whales", "ants", "horses", "frogs", "bees"]:
-    answer = "".join(say(small, f"Tell me about {animal}."))
-    print(f"{animal}: {len(answer.split())} words, and {len(small.messages)} messages are remembered")
+small = tensrun.chat(MODEL, system=SYSTEM, when_full="forget", ctx=700, thinking=False)      # very little room, to see it happen
+for question in [
+    "Hello! I'm Alice, and I'd like a holiday in May with my brother Arthur.", "We both love trains, and I can't eat nuts.",
+    "Let's go to Whitby. What can we see there?", "What should we pack?", "Is there a good walk along the cliffs?",
+    "Tell me about the abbey.", "What could we do if it rains?", "Are there boat trips?", "What would be a nice present to bring home?",
+]:
+    small.say(question)
+    print(f"{len(small.messages):>3} messages remembered, {len(small.forgotten)} forgotten: {question}")
+print(small.say("What's my name, and what can't I eat?"))
 ```
 
-There are other rules you could use. You might ask the model to sum up the oldest messages and keep that, or keep the facts that matter in `system`. To give it
-more room instead, use `ctx=16384` or more. That takes more memory, and [making it faster](faster.md) says how much.
+It takes out the oldest questions with their answers, and never the `system` message. It makes plenty of room each time, because the model has to read the
+conversation again from the start afterwards, and you don't want that at every question.
+
+By the end it has no idea who Alice is. If that matters, use `when_full="summary"`, and the model sums up the oldest part before it goes. Here's the same
+conversation, carried on from all that was said:
+
+```python
+summed = tensrun.chat(MODEL, system=SYSTEM, when_full="summary", ctx=700, thinking=False)
+summed.messages += small.forgotten + small.messages[1:]
+print(summed.say("What's my name, and what can't I eat?"))
+print(summed.messages[1]["content"])
+```
+
+That takes a moment, and a small model can leave something out. I tried it on twelve conversations, and in one of them it forgot that Mr. Toad was allergic to
+cats. So put anything that must never be lost in `system`.
+
+Whatever is taken out is in `chat.forgotten`, if you want to save it. To give the model more room instead, use `ctx=16384` or more. That takes more memory, and
+[making it faster](faster.md) says how much.
 
 ## The whole program
 
@@ -127,21 +138,8 @@ MODEL = sys.argv[1] if len(sys.argv) > 1 else "goldnode/gemma-4-E2B-it-gnde-GGUF
 SAVED = Path("chat.json")
 
 
-def say(chat, text):
-    """chat.say, piece by piece, forgetting the oldest messages when there's no more room."""
-    while True:
-        try:
-            yield from chat.say(text, stream=True)
-            return
-        except tensrun.RequestError as error:
-            oldest = 1 if chat.system else 0
-            if error.type != "exceed_context_size_error" or len(chat.messages) <= oldest:
-                raise
-            del chat.messages[oldest:oldest + 2]
-
-
 def main():
-    chat = tensrun.chat(MODEL, system=f"You are a helpful assistant. Today is {date.today():%A %d %B %Y}.", thinking=False)
+    chat = tensrun.chat(MODEL, system=f"You are a helpful assistant. Today is {date.today():%A %d %B %Y}.", when_full="summary", thinking=False)
     if SAVED.exists():
         # The system message is today's, not the one that was saved.
         chat.messages += [m for m in json.loads(SAVED.read_text(encoding="utf-8")) if m["role"] != "system"]
@@ -160,7 +158,7 @@ def main():
         if not text:
             continue
         try:
-            for piece in say(chat, text):
+            for piece in chat.say(text, stream=True):
                 print(piece, end="", flush=True)
             print()
         except KeyboardInterrupt:

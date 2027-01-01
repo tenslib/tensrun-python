@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.3
+
+- `chat(..., when_full="forget")` or `"summary"`: a conversation can go on for as long as you like. When it fills what the model can read at once, the oldest
+  questions and answers are taken out, or summed up. They're kept in `chat.forgotten`. Without it you get an error, as before.
+- Five of the tutorials can be [opened in Google Colab](https://github.com/tenslib/tensrun-python/blob/main/docs/colab.md), and run in your browser.
+
 ## 0.1.2
 
 - `extract(model, text, Person)`: what a text or a picture says as an object of your own class. It takes dataclasses, `TypedDict`s and Pydantic models, lists of

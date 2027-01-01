@@ -36,6 +36,8 @@ This page is the short tour. The [tutorials](https://github.com/tenslib/tensrun-
 - [Make it faster, or fit a bigger model](https://github.com/tenslib/tensrun-python/blob/main/docs/faster.md)
 - [Going further with tenslib](https://github.com/tenslib/tensrun-python/blob/main/docs/going-further.md)
 
+To try some of them in your browser, with nothing to install, [open them in Google Colab](https://github.com/tenslib/tensrun-python/blob/main/docs/colab.md).
+
 ## Chatting
 
 ```python
@@ -48,6 +50,17 @@ for piece in chat.say("Tell me a story.", stream=True):     # as it's written
 ```
 
 It remembers the conversation for you. `chat.messages` is what's been said so far, and `chat.reset()` starts again.
+
+A model can only read so much at once, so a long conversation ends in an error, unless you say what should happen:
+
+```python
+chat = tensrun.chat("gemma-4 e2b", system="You are Mr. Toad.", when_full="forget")
+```
+
+- **`"forget"`** takes out the oldest questions and answers, and keeps the `system` message.
+- **`"summary"`** has the model sum them up first. That remembers more, but it takes a moment, and it can leave things out.
+
+Either way, `chat.forgotten` has what was taken out. For more room in the first place, use `ctx=16384` or so, if you have the memory for it.
 
 ## Pictures and data
 
@@ -218,7 +231,7 @@ doesn't, try another. `schema` can't be used together with tools.
 | | |
 |---|---|
 | `run(model, prompt)` | ask one thing and get the answer as text |
-| `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `reply`, `reset()` |
+| `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `forgotten`, `reply`, `reset()` |
 | `extract(model, text, Person)` | get what a text says as an object of your own class |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
 | `embed(model, text)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it |

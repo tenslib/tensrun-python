@@ -1,5 +1,7 @@
 # Getting started
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/getting-started.ipynb)
+
 This page takes you from nothing to a model answering questions on your own computer, and helps you choose one that suits it.
 
 **You'll need** Python 3.11 or later and 2.5 GB of space for the first model. A graphics card helps, but you don't need one.
@@ -24,7 +26,8 @@ MODEL = "goldnode/gemma-4-E2B-it-gnde-GGUF:Q4_K_S"
 print(tensrun.run(MODEL, "Why is the sky blue? Answer in two sentences."))
 ```
 
-The first time, it downloads the model and says how big it is. After that it's on your computer, and you can use it without the internet.
+The first time, it downloads the model (which can take a little while) and says how big it is. After that it's on your computer, and you can use it without the
+internet.
 
 The name has three parts: who published it (`goldnode`), which model it is (`gemma-4-E2B-it-gnde-GGUF`), and which file of it (`Q4_K_S`). Most models come in
 several files that trade size for quality. [Hugging Face](https://huggingface.co/models?library=gguf) has thousands you can use this way: look for ones with
@@ -47,7 +50,7 @@ Settings go in the same call:
 ```python
 print(tensrun.run(
     MODEL, "Suggest a name for a bakery.",
-    system="You are cheerful, and fond of puns.",      # how to behave
+    system="You are cheerful, and fond of puns.",     # how to behave
     temperature=0.9,                                  # higher is more varied, 0 is the same every time
     max_tokens=60,                                    # stop after this many, about 45 words
     thinking=False,                                   # don't reason first

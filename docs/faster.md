@@ -160,6 +160,7 @@ Roughly, from computers I have:
 |---|---|---|---|
 | An Intel i7-4790 from 2014, no graphics card | Gemma 4 E2B, 2.5 GB | 160 tokens a second | 9 tokens a second |
 | A Mac mini with an M6 | the same | 3,600 | 54 |
+| Google Colab's free graphics card, a Tesla T4 | the same | 730 | 80 |
 | An NVIDIA RTX 5060 Ti, 16 GB | Gemma 4 26B-A4B, 10.7 GB | 3,650 | 125 |
 
 ## In short

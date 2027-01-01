@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from collections.abc import Iterator, Sequence
 from contextlib import closing
@@ -13,6 +14,9 @@ import tenslib
 
 from tensrun._models import OPTIONS, Name, open_model, unknown
 from tensrun._tools import Allow, Tool, ToolCall, ToolResult, Tools, TooManyRounds, remembered
+
+WhenFull = Literal["error", "forget", "summary"]
+"""What a chat does when the conversation no longer fits the model's context (``chat`` says what each is)."""
 
 Images = str | os.PathLike[str] | bytes | Sequence[str | os.PathLike[str] | bytes]
 
@@ -31,7 +35,7 @@ def _split(settings: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
         if "temperature" in given:
             raise TypeError("temp and temperature are the same setting: give one of them")
         given["temperature"] = given.pop("temp")
-    if of_the_chat := sorted(given.keys() & {"tools", "allow", "max_rounds", "raise_tool_errors"}):
+    if of_the_chat := sorted(given.keys() & {"tools", "allow", "max_rounds", "raise_tool_errors", "when_full"}):
         raise TypeError(f"{', '.join(of_the_chat)}: given to chat(), for the whole conversation")
     if not (OPTIONS | SETTINGS).issuperset(given):
         raise unknown(set(given) - OPTIONS - SETTINGS, OPTIONS | SETTINGS, "a setting of a model or of a reply")
@@ -60,6 +64,31 @@ def _said(text: str, images: Images) -> str | list[dict[str, Any]]:
     return [*parts, {"type": "text", "text": text}] if parts else text
 
 
+# A summary in place of what was forgotten is a question and its answer, since every model's template takes those (a second system
+# message, or any, not all do), and the conversation can be saved and carried on with it. The first words tell it from the person's own.
+_SUMMARY = "This is a summary of what we said earlier:"
+_SUM_UP = (
+    "Above is the earlier part of a conversation between a user and an assistant. Write a short summary of it, in two parts.\n"
+    "1. Everything the user said about themselves and what they want, each in a few words: their name, other people, likes, what they "
+    "can't have or do, dates, amounts, decisions. Begin with \"The user is called\" if they gave their name.\n"
+    "2. One sentence on what was talked about.\n"
+    "Write only the summary."
+)
+
+
+def _is_summary(message: dict[str, Any]) -> bool:
+    return message["role"] == "user" and isinstance(message["content"], str) and message["content"].startswith(_SUMMARY)
+
+
+def _words(message: dict[str, Any]) -> str:
+    """A message's text: what it says, and the calls it makes."""
+    content = message.get("content") or ""
+    if not isinstance(content, str):
+        content = "\n".join(part["text"] if part["type"] == "text" else "(a picture)" for part in content)
+    calls = message.get("tool_calls")
+    return f"{content}\n{json.dumps(calls)}".strip() if calls else content
+
+
 def seeing(model: Name, images: Images, settings: dict[str, Any]) -> dict[str, Any]:
     """The settings of a chat whose first message has these pictures: with its projector from the start, so that it is not opened twice."""
     if images and not isinstance(model, tenslib.Model) and not settings.keys() & {"projector", "mmproj"}:
@@ -71,15 +100,18 @@ class Chat:
     """A conversation with a model, which remembers what was said (``chat`` makes one).
 
     ``model`` is the ``tenslib.Model`` it talks to, ``messages`` the conversation so far as OpenAI's messages (a list that may
-    be changed), with the calls of tools and their results, and ``reply`` the last reply whole: a ``tenslib.Reply``, with what a
-    reasoning model thought and the token counts."""
+    be changed), with the calls of tools and their results, ``forgotten`` the messages that ``when_full`` took out of it, and ``reply``
+    the last reply whole: a ``tenslib.Reply``, with what a reasoning model thought and the token counts."""
 
     def __init__(
         self, model: Name, *, system: str | None = None, tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20,
-        raise_tool_errors: bool = False, download: bool = True, **settings: Any,
+        raise_tool_errors: bool = False, download: bool = True, when_full: WhenFull = "error", **settings: Any,
     ) -> None:
         if max_rounds < 1:
             raise ValueError(f"max_rounds {max_rounds}: at least 1")
+        if when_full not in ("error", "forget", "summary"):
+            raise ValueError(f'when_full {when_full!r}: "error", "forget" or "summary"')
+        self._when_full = when_full
         # Before the model is opened, which takes longer than finding a mistake.
         self._tools = Tools(tools, allow, raise_tool_errors)
         self._max_rounds = max_rounds
@@ -91,12 +123,17 @@ class Chat:
         self._sees = isinstance(model, tenslib.Model) or bool(self._options.get("projector") or self._options.get("mmproj"))
         self.system = system
         self.messages: list[dict[str, Any]] = []
+        self.forgotten: list[dict[str, Any]] = []
+        # By how many tokens the last request was more than `_size` made it: the template's own words, and pictures.
+        self._unseen = 0
         self.reply: tenslib.Reply | None = None
         self.reset()
 
     def reset(self) -> None:
         """Starts the conversation again, from its system message if it has one."""
         self.messages = [{"role": "system", "content": self.system}] if self.system else []
+        self.forgotten = []
+        self._unseen = 0
         self.reply = None
 
     @overload
@@ -122,8 +159,8 @@ class Chat:
         With tools, it calls what the model asks for and goes on until the model has answered; the text is all it wrote on the way.
         ``steps`` shows the calls as well.
 
-        When the conversation no longer fits the model's context, this raises ``RequestError``: ``reset()``, or take old messages out
-        of ``messages``. A message that fails is not remembered, unless tools were called for it: what they did is done, so
+        When the conversation no longer fits the model's context, this raises ``RequestError``, unless ``chat`` was told ``when_full``:
+        ``reset()``, or take old messages out of ``messages``. A message that fails is not remembered, unless tools were called for it: what they did is done, so
         ``messages`` has it."""
         pieces = _text(self._begin(text, images, {
             **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
@@ -163,39 +200,111 @@ class Chat:
         self._sees = True
 
     def _answer(self, content: str | list[dict[str, Any]], request: dict[str, Any]) -> Iterator[str | ToolCall | ToolResult]:
-        before = self.messages
+        kept = list(self.messages)
+        gone: list[dict[str, Any]] = []
         new: list[dict[str, Any]] = [{"role": "user", "content": content}]
+
+        def remember() -> None:
+            self.messages = [*kept, *new]
+            self.forgotten += gone
+
         try:
-            yield from self._rounds(before, new, request)
+            yield from self._rounds(kept, new, gone, request)
         except GeneratorExit:
             # Left before its end: what was written is what was said.
-            self.messages = [*before, *new]
+            remember()
             raise
         except BaseException:
             if any(m["role"] == "tool" for m in new):
-                self.messages = [*before, *new]
+                remember()
             raise
-        self.messages = [*before, *new]
+        remember()
+
+    def _size(self, messages: list[dict[str, Any]]) -> int:
+        """About how many tokens these messages take: their text's, and a few for what the template puts around each."""
+        tokenizer = self.model.tokenizer
+        return sum(len(tokenizer.encode(_words(m), add_special=False)) + 8 for m in messages)
+
+    def _make_room(
+        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any], full: bool
+    ) -> bool:
+        """Takes the oldest questions, each with all that answered it, from ``kept`` to ``gone`` if there is no room for the next reply,
+        or if the model has said that it is ``full``. Returns whether it did.
+
+        It goes on until the conversation fills half the context and not only until the reply fits: what is left has to be read again
+        from the beginning, and this way that is once in many questions, not at each."""
+        context = self.model.info["context"]
+        reply = min(request.get("max_tokens") or context // 4, context // 2)
+        size = self._size([*kept, *new]) + self._unseen
+        if not full and size + reply <= context:
+            return False
+        summary = context // 8 if self._when_full == "summary" else 0
+        start = next((i for i, m in enumerate(kept) if m["role"] != "system"), len(kept))
+        # Where the new message is too long by itself, nothing is gained by forgetting: the model says so.
+        if self._size([*kept[:start], *new]) >= context:
+            return False
+        end = start
+        while end < len(kept) and (end == start or size + summary > context // 2 or size + summary + reply > context):
+            after = next((i for i in range(end + 1, len(kept)) if kept[i]["role"] == "user"), len(kept))
+            size -= self._size(kept[end:after])
+            end = after
+        if end == start:
+            return False
+        old = kept[start:end]
+        # (A summary is a question and its answer, the oldest there are.)
+        said = old[2:] if _is_summary(old[0]) else old
+        kept[start:end] = self._sum_up(old, summary) if summary and said else []
+        gone += said
+        return True
+
+    def _sum_up(self, old: list[dict[str, Any]], length: int) -> list[dict[str, Any]]:
+        """The messages that stand for ``old`` from now on: a summary of at most ``length`` tokens, by the model itself."""
+        tokenizer = self.model.tokenizer
+        tokens = tokenizer.encode("\n\n".join(f"{m['role']}: {_words(m)}" for m in old), add_special=False)
+        # In parts that fit: a conversation that was saved with a longer context may be longer than this one.
+        # With each go the summary so far, the instruction, the summary to come, and the template's words.
+        room = self.model.info["context"] - 2 * length - len(tokenizer.encode(_SUM_UP, add_special=False)) - 32
+        if room < 64:      # a context of a few hundred tokens: forgotten, as without a summary
+            return []
+        summary = ""
+        for at in range(0, len(tokens), room):
+            text = f"{summary}\n\n{tokenizer.decode(tokens[at:at + room])}\n\n---\n\n{_SUM_UP}".strip()
+            reply = self.model.chat(text, max_tokens=length, temperature=0, chat_template_kwargs={"enable_thinking": False})
+            summary = (reply.content or "").strip() or summary
+        if not summary:
+            return []
+        return [{"role": "user", "content": f"{_SUMMARY}\n{summary}"}, {"role": "assistant", "content": "Thank you. Let's go on from there."}]
 
     def _rounds(
-        self, before: list[dict[str, Any]], new: list[dict[str, Any]], request: dict[str, Any]
+        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any]
     ) -> Iterator[str | ToolCall | ToolResult]:
         """The model's replies, and the calls between them, until one is an answer. Each is added to ``new``, which is a conversation
-        that can go on wherever this stops: every call in it has a result."""
+        that can go on wherever this stops: every call in it has a result. What is forgotten on the way goes from ``kept`` to ``gone``."""
         offered = self._tools.request()
         rounds = 0
         while True:
             written: list[str] = []
-            with self.model.chat([*before, *new], stream=True, **request, **offered) as stream:
-                try:
-                    for piece in stream:
-                        if piece.kind == "answer":
-                            written.append(piece.text)
-                            yield piece.text
-                except GeneratorExit:
-                    new.append({"role": "assistant", "content": "".join(written)})
-                    raise
-                reply = self.reply = stream.reply
+            makes_room = self._when_full != "error"
+            if makes_room:
+                self._make_room(kept, new, gone, request, full=False)
+            try:
+                with self.model.chat([*kept, *new], stream=True, **request, **offered) as stream:
+                    try:
+                        for piece in stream:
+                            if piece.kind == "answer":
+                                written.append(piece.text)
+                                yield piece.text
+                    except GeneratorExit:
+                        new.append({"role": "assistant", "content": "".join(written)})
+                        raise
+                    reply = self.reply = stream.reply
+            except tenslib.RequestError as e:
+                # It was longer than it looked.
+                if makes_room and not written and e.type == "exceed_context_size_error" and self._make_room(kept, new, gone, request, full=True):
+                    continue
+                raise
+            if makes_room and reply is not None and reply.usage:
+                self._unseen = max(0, reply.usage["prompt_tokens"] - self._size([*kept, *new]))
             # The stream is closed by now: a tool may ask the same model something, which takes one request at a time.
             assert reply is not None
             # Calls in a reply that max_tokens cut off are not whole.
@@ -247,7 +356,7 @@ def _text(steps: Iterator[str | ToolCall | ToolResult]) -> Iterator[str]:
 
 def chat(
     model: Name, *, system: str | None = None, tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20,
-    raise_tool_errors: bool = False, download: bool = True, max_tokens: int | None = None,
+    raise_tool_errors: bool = False, download: bool = True, when_full: WhenFull = "error", max_tokens: int | None = None,
     temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
 ) -> Chat:
     """Starts a conversation with a model: ``chat.say("...")`` returns its answers, and it remembers what was said.
@@ -261,6 +370,14 @@ def chat(
     - ``max_rounds``: how many times over it may ask for tools before it answers; then ``TooManyRounds`` is raised.
     - ``raise_tool_errors``: an exception in a tool is told to the model, which can try something else; with this, it is raised.
 
+    ``when_full``: what to do when the conversation no longer fits what the model can read at once (``ctx``). What is taken out of
+    ``messages`` is then in ``forgotten``, and the system message always stays.
+
+    - ``"error"``: ``RequestError``, and the program decides;
+    - ``"forget"``: the oldest questions and their answers are taken out, until about half is free;
+    - ``"summary"``: the same, and the model sums them up first, which takes a moment. The summary stays in the conversation. It may
+      leave something out.
+
     For every reply:
 
     - ``max_tokens``: its greatest length in tokens (about three quarters of a word each);
@@ -272,7 +389,7 @@ def chat(
     (``seed``, ``stop``, ``top_p``, ...). One that is neither is an error."""
     return Chat(
         model, system=system, tools=tools, allow=allow, max_rounds=max_rounds, raise_tool_errors=raise_tool_errors, download=download,
-        max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings,
+        when_full=when_full, max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **settings,
     )
 
 

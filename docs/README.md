@@ -24,5 +24,7 @@ Two more are kept with the packages they're about:
 
 If you're new to this, start at the top. After that they can be read in any order.
 
+Five of them can also be [opened in Google Colab](colab.md), where you can run them in your browser with nothing to install.
+
 The answers you get may be worded differently from the ones shown, as they depend on the computer and the version. If one of the programs doesn't work, please
 [tell me](https://github.com/tenslib/tensrun-python/issues).

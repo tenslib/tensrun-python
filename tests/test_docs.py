@@ -1,6 +1,8 @@
 """The tutorials' code is Python, and their links to each other lead somewhere. (That it works takes models, and is tried by hand.)"""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -42,3 +44,8 @@ def test_nothing_is_left_to_fill_in(page):
 def test_every_page_is_in_the_list():
     listed = (DOCS / "README.md").read_text(encoding="utf-8")
     assert [p.name for p in PAGES if p.name != "README.md" and f"({p.name})" not in listed] == []
+
+
+def test_the_notebooks_are_what_the_tutorials_make():
+    made = subprocess.run([sys.executable, DOCS.parent / "tools" / "notebooks.py", "--check"], capture_output=True, text=True)
+    assert made.returncode == 0, made.stdout + made.stderr

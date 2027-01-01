@@ -1,5 +1,7 @@
 # Ask questions about your own documents
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/ask-your-documents.ipynb)
+
 A language model only knows what it was trained on, and that doesn't include your files. But if you find the right few paragraphs and put them in front of it,
 it can answer from those. This page builds that: a program that reads a whole book, finds the parts that matter to your question, and answers from them, showing
 you where it looked.

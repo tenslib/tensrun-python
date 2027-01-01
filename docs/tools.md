@@ -1,5 +1,7 @@
 # Let a model use your functions
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/tools.ipynb)
+
 A model can only write text. It can't see your files, look at a clock or add a line to your shopping list. But if you give it some Python functions, it can ask
 for them to be called, read what comes back, and carry on. This page builds an assistant that looks after a folder of notes: it finds things, answers from them,
 and asks you before it changes anything.
