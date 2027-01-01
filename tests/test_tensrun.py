@@ -5,6 +5,7 @@ import weakref
 
 import pytest
 import tenslib
+from tiny_model import tiny_model_bytes
 
 import tensrun
 from tensrun import _models
@@ -42,6 +43,14 @@ def test_a_name_that_means_none_or_several_is_said():
     with pytest.raises(tensrun.ModelNotFound) as several:
         tensrun.run("f32", "Hi")
     assert len(several.value.candidates) == 2
+
+
+def test_importance_matrices_are_no_models(tiny, tmp_path):
+    (snapshot,) = (tmp_path / "hub" / "models--test--apple" / "snapshots").iterdir()
+    for name in ("apple.imatrix.gguf", "apple-imatrix.gguf", "imatrix.gguf", "apple-imatrix-Q4_K_M.gguf"):
+        (snapshot / name).write_bytes(tiny.read_bytes())
+    assert sorted(m.path.name for m in tensrun.models("apple")) == ["apple-F32.gguf", "apple-imatrix-Q4_K_M.gguf"]
+    assert _models.find("test/apple:F32").name == "apple-F32.gguf"
 
 
 def test_an_older_version_in_the_cache_is_passed_over(tiny, tmp_path):
@@ -226,6 +235,18 @@ def test_a_model_is_served():
         answer = json.load(opener.open(request, timeout=60))
         assert answer["choices"][0]["message"]["content"] == tensrun.run("apple", "Hi", **LETTERS)
     assert not server.running
+
+
+def test_embeddings_as_an_array_are_the_same_numbers(tmp_path):
+    np = pytest.importorskip("numpy")
+    file = tmp_path / "embedder.gguf"
+    file.write_bytes(tiny_model_bytes(pooling=1))
+    texts = ["A cat on a mat", "A kitten on a rug"]
+    lists, array = tensrun.embed(file, texts, **CPU), tensrun.embed(file, texts, numpy=True)
+    assert array.shape == (2, 32) and np.array_equal(array, np.array(lists, dtype=np.float32))
+    asked = tensrun.embed(file, texts[1], numpy=True)
+    assert asked.shape == (32,) and np.argmax(array @ asked) == 1
+    assert tensrun.embed(file, tuple(texts), numpy=True).shape == (2, 32)
 
 
 def test_embeddings_have_a_model_of_their_own(monkeypatch):

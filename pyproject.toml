@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensrun"
-version = "0.1.3"
+version = "0.1.4"
 description = "Run LLM models locally from Python: ask one, chat with it, or serve it to other programs."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
@@ -12,8 +12,8 @@ license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "Nick Reynolds (goldnode)" }]
 # 3.11 is tenstag's oldest.
 requires-python = ">=3.11"
-# tenslib runs the models, tenstag finds them. 0.2.1 is the first tenslib that reads every call of a tool that Gemma models make.
-dependencies = ["tenslib>=0.2.1,<0.3", "tenstag>=0.4.1,<0.5"]
+# tenslib runs the models, tenstag finds them. 0.2.2 is the first tenslib that gives embeddings as NumPy arrays.
+dependencies = ["tenslib>=0.2.2,<0.3", "tenstag>=0.4.1,<0.5"]
 keywords = ["llm", "gguf", "chat", "local", "inference"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -27,7 +27,7 @@ Changelog = "https://github.com/tenslib/tensrun-python/blob/main/CHANGELOG.md"
 "goldnode's models" = "https://huggingface.co/goldnode"
 
 [project.optional-dependencies]
-test = ["pytest", "pydantic"]
+test = ["pytest", "pydantic", "numpy"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

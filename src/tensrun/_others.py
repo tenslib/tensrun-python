@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any, overload
+from typing import TYPE_CHECKING, Any, Literal, overload
 
 import tenslib
 
 from tensrun._models import Name, open_model
+
+if TYPE_CHECKING:  # it is not needed to run: only who asks for arrays has it
+    from numpy import float32
+    from numpy.typing import NDArray
 
 
 def serve(
@@ -21,19 +25,28 @@ def serve(
 
 
 @overload
-def embed(model: Name, text: str, *, download: bool = True, **options: Any) -> list[float]: ...
+def embed(model: Name, text: str, *, numpy: Literal[False] = False, download: bool = True, **options: Any) -> list[float]: ...
 
 
 @overload
-def embed(model: Name, text: list[str], *, download: bool = True, **options: Any) -> list[list[float]]: ...
+def embed(model: Name, text: list[str], *, numpy: Literal[False] = False, download: bool = True, **options: Any) -> list[list[float]]: ...
+
+
+@overload
+def embed(model: Name, text: str | list[str], *, numpy: Literal[True], download: bool = True, **options: Any) -> NDArray[float32]: ...
 
 
 def embed(
-    model: Name, text: str | list[str], *, download: bool = True, **options: Any
-) -> list[float] | list[list[float]]:
+    model: Name, text: str | list[str], *, numpy: bool = False, download: bool = True, **options: Any
+) -> list[float] | list[list[float]] | NDArray[float32]:
     """The embedding of a text, or of each text of a list, by a model that makes them: numbers that are close where meanings
-    are."""
-    found = open_model("embed", model, download, options).embed([text] if isinstance(text, str) else list(text))
+    are.
+
+    With ``numpy=True``, as a NumPy array: of a list, with a row for each text. That is much quicker to search where there are many
+    (``vectors @ asked`` compares a question with all of them), and NumPy must be installed for it."""
+    texts = [text] if isinstance(text, str) else list(text)
+    opened = open_model("embed", model, download, options)
+    found = opened.embed(texts, numpy=True) if numpy else opened.embed(texts)
     return found[0] if isinstance(text, str) else found
 
 

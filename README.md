@@ -234,7 +234,7 @@ doesn't, try another. `schema` can't be used together with tools.
 | `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `forgotten`, `reply`, `reset()` |
 | `extract(model, text, Person)` | get what a text says as an object of your own class |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
-| `embed(model, text)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it |
+| `embed(model, text, numpy=False)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it. `numpy=True` gives you an array, which is much quicker to search when there are many |
 | `models(search="")` | the models on your computer: `name`, `path`, `size`, `quant` |
 | `pull(name)` | download a model from Hugging Face without running it, or bring yours up to date |
 | `load(model)`, `unload()` | the model itself (see below), and freeing the memory |

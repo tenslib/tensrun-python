@@ -51,10 +51,14 @@ Name = str | os.PathLike[str] | Installed | tenslib.Model
 
 def _is_a_model(entry: tenstag.Entry) -> bool:
     """Whether tenslib might open it: a GGUF file or a Hugging Face folder, and not a projector (a model's eyes, in a file of
-    its own), so that a name means the model."""
+    its own) or an importance matrix (what a model was measured by, to make smaller files of it), so that a name means the model."""
     if entry.format not in (tenstag.Format.GGUF, tenstag.Format.HF_DIRECTORY):
         return False
-    return "mmproj" not in entry.path.name.lower()
+    name = entry.path.name.lower()
+    # Some models have "imatrix" in their names as well, for being made with one: those have a number format there too. (tenstag may take
+    # the word for the format.)
+    matrix = "imatrix" in name and entry.quant.lower() in ("", "imatrix")
+    return "mmproj" not in name and not matrix
 
 
 def _library() -> tenstag.Library:

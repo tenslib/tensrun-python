@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- `embed(model, texts, numpy=True)` gives a NumPy array with a row for each text, which makes searching a large collection much faster. It needs tenslib 0.2.2, and
+  NumPy only if you ask for it.
+- `models()` no longer lists importance matrices, which are kept beside some models and can't be run.
+
 ## 0.1.3
 
 - `chat(..., when_full="forget")` or `"summary"`: a conversation can go on for as long as you like. When it fills what the model can read at once, the oldest
