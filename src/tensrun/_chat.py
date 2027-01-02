@@ -5,13 +5,14 @@ from __future__ import annotations
 import base64
 import json
 import os
-from collections.abc import Iterator, Sequence
+from collections.abc import AsyncIterator, Coroutine, Generator, Iterator, Sequence
 from contextlib import closing
 from pathlib import Path
 from typing import Any, Literal, overload
 
 import tenslib
 
+from tensrun._async import Asked, AsyncWaiter, Stopped, Turns, Waiter
 from tensrun._models import OPTIONS, Name, open_model, unknown
 from tensrun._tools import Allow, Tool, ToolCall, ToolResult, Tools, TooManyRounds, remembered
 
@@ -133,6 +134,7 @@ class Chat:
         if when_full not in ("error", "forget", "summary"):
             raise ValueError(f'when_full {when_full!r}: "error", "forget" or "summary"')
         self._when_full = when_full
+        self._turns = Turns()
         # Before the model is opened, which takes longer than finding a mistake.
         self._tools = Tools(tools, allow, raise_tool_errors)
         self._max_rounds = max_rounds
@@ -169,6 +171,12 @@ class Chat:
         temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
     ) -> Iterator[str]: ...
 
+    @overload
+    def say(        # a program that decides while it runs
+        self, text: str, *, images: Images = ..., stream: bool, max_tokens: int | None = None,
+        temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> str | Iterator[str]: ...
+
     def say(
         self, text: str, *, images: Images = (), stream: bool = False, max_tokens: int | None = None,
         temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
@@ -185,7 +193,7 @@ class Chat:
         ``messages`` has it."""
         pieces = _text(self._begin(text, images, {
             **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
-        }))
+        }, Waiter()))
         return pieces if stream else "".join(pieces)
 
     def steps(
@@ -197,21 +205,65 @@ class Chat:
         pass over those you don't know."""
         return self._begin(text, images, {
             **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
-        })
+        }, Waiter())
 
-    def _begin(self, text: str, images: Images, settings: dict[str, Any]) -> Iterator[str | ToolCall | ToolResult]:
+    @overload
+    def asay(
+        self, text: str, *, images: Images = ..., stream: Literal[False] = False, max_tokens: int | None = None,
+        temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> Coroutine[Any, Any, str]: ...
+
+    @overload
+    def asay(
+        self, text: str, *, images: Images = ..., stream: Literal[True], max_tokens: int | None = None,
+        temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> AsyncIterator[str]: ...
+
+    def asay(
+        self, text: str, *, images: Images = (), stream: bool = False, max_tokens: int | None = None,
+        temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> Coroutine[Any, Any, str] | AsyncIterator[str]:
+        """``say`` for an ``async`` program, which goes on with other things while the model works: ``await chat.asay("...")``, or
+        ``async for piece in chat.asay("...", stream=True)``.
+
+        ``async`` tools run on the program's own event loop, and plain ones on a thread beside it. If the task is cancelled (by
+        ``asyncio.timeout``, say), the model stops, and the message isn't remembered unless tools were called for it. A plain tool can't
+        be stopped, and is waited for. Messages to the same chat take turns."""
+        waiter = AsyncWaiter()
+        pieces = Asked(_text(self._begin(text, images, {
+            **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
+        }, waiter)), waiter, self._turns)
+        return pieces if stream else _whole(pieces)
+
+    def asteps(
+        self, text: str, *, images: Images = (), max_tokens: int | None = None, temperature: float | None = None,
+        thinking: bool | None = None, schema: Any = None, **settings: Any,
+    ) -> AsyncIterator[str | ToolCall | ToolResult]:
+        """``steps`` for an ``async`` program: ``async for step in chat.asteps("...")``. See ``asay``."""
+        waiter = AsyncWaiter()
+        return Asked(self._begin(text, images, {
+            **settings, "max_tokens": max_tokens, "temperature": temperature, "thinking": thinking, "schema": schema,
+        }, waiter), waiter, self._turns)
+
+    def _begin(
+        self, text: str, images: Images, settings: dict[str, Any], waiter: Waiter
+    ) -> Generator[str | ToolCall | ToolResult, None, None]:
         """A message's steps, its settings and pictures looked at now and not when the first step is asked for."""
         options, request = _split(settings)
         if options:
             raise TypeError(f"{', '.join(sorted(options))}: options of the model, given to chat() when it is opened")
         content = _said(text, images)
-        if not isinstance(content, str) and not self._sees:
+        # Opening takes a while: an async program has it done on the message's thread, with the first step.
+        later = isinstance(waiter, AsyncWaiter)
+        if not isinstance(content, str) and not later:
             self._open_eyes()
-        return self._answer(content, {**self._request, **request})
+        return self._answer(content, {**self._request, **request}, waiter)
 
     def _open_eyes(self) -> None:
         """Opens the model again with its projector, for the first picture. This chat lets go of it first, so that it is not in
         memory twice; where the model has no projector it is as before, and the error says so."""
+        if self._sees:
+            return
         del self.model
         try:
             self.model = open_model("chat", self._name, self._download, self._options, see=True)
@@ -220,7 +272,11 @@ class Chat:
             raise
         self._sees = True
 
-    def _answer(self, content: str | list[dict[str, Any]], request: dict[str, Any]) -> Iterator[str | ToolCall | ToolResult]:
+    def _answer(
+        self, content: str | list[dict[str, Any]], request: dict[str, Any], waiter: Waiter
+    ) -> Generator[str | ToolCall | ToolResult, None, None]:
+        if not isinstance(content, str):
+            self._open_eyes()
         kept = list(self.messages)
         gone: list[dict[str, Any]] = []
         new: list[dict[str, Any]] = [{"role": "user", "content": content}]
@@ -230,7 +286,7 @@ class Chat:
             self.forgotten += gone
 
         try:
-            yield from self._rounds(kept, new, gone, request)
+            yield from self._rounds(kept, new, gone, request, waiter)
         except GeneratorExit:
             # Left before its end: what was written is what was said.
             remember()
@@ -247,7 +303,8 @@ class Chat:
         return sum(len(tokenizer.encode(_words(m), add_special=False)) + 8 for m in messages)
 
     def _make_room(
-        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any], full: bool
+        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any], full: bool,
+        waiter: Waiter,
     ) -> bool:
         """Takes the oldest questions, each with all that answered it, from ``kept`` to ``gone`` if there is no room for the next reply,
         or if the model has said that it is ``full``. Returns whether it did.
@@ -274,11 +331,11 @@ class Chat:
         old = kept[start:end]
         # (A summary is a question and its answer, the oldest there are.)
         said = old[2:] if _is_summary(old[0]) else old
-        kept[start:end] = self._sum_up(old, summary) if summary and said else []
+        kept[start:end] = self._sum_up(old, summary, waiter) if summary and said else []
         gone += said
         return True
 
-    def _sum_up(self, old: list[dict[str, Any]], length: int) -> list[dict[str, Any]]:
+    def _sum_up(self, old: list[dict[str, Any]], length: int, waiter: Waiter) -> list[dict[str, Any]]:
         """The messages that stand for ``old`` from now on: a summary of at most ``length`` tokens, by the model itself."""
         tokenizer = self.model.tokenizer
         tokens = tokenizer.encode("\n\n".join(f"{m['role']}: {_words(m)}" for m in old), add_special=False)
@@ -290,30 +347,35 @@ class Chat:
         summary = ""
         for at in range(0, len(tokens), room):
             text = f"{summary}\n\n{tokenizer.decode(tokens[at:at + room])}\n\n---\n\n{_SUM_UP}".strip()
-            reply = self.model.chat(text, max_tokens=length, temperature=0, chat_template_kwargs={"enable_thinking": False})
-            summary = (reply.content or "").strip() or summary
+            with self.model.chat(text, stream=True, max_tokens=length, temperature=0, chat_template_kwargs={"enable_thinking": False}) as stream:
+                waiter.watch(stream)
+                written = "".join(piece.text for piece in stream if piece.kind == "answer")
+            waiter.check()
+            summary = written.strip() or summary
         if not summary:
             return []
         return [{"role": "user", "content": f"{_SUMMARY}\n{summary}"}, {"role": "assistant", "content": "Thank you. Let's go on from there."}]
 
     def _rounds(
-        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any]
-    ) -> Iterator[str | ToolCall | ToolResult]:
+        self, kept: list[dict[str, Any]], new: list[dict[str, Any]], gone: list[dict[str, Any]], request: dict[str, Any], waiter: Waiter
+    ) -> Generator[str | ToolCall | ToolResult, None, None]:
         """The model's replies, and the calls between them, until one is an answer. Each is added to ``new``, which is a conversation
         that can go on wherever this stops: every call in it has a result. What is forgotten on the way goes from ``kept`` to ``gone``."""
         offered = self._tools.request()
         schema = request.get("json_schema") if self._shows_schema else None
         rounds = 0
         while True:
+            waiter.check()
             written: list[str] = []
             makes_room = self._when_full != "error"
             if makes_room:
-                self._make_room(kept, new, gone, request, full=False)
+                self._make_room(kept, new, gone, request, False, waiter)
             sent = [*kept, *new]
             if schema is not None and new[-1]["role"] == "user":
                 sent = _shown(sent, schema)
             try:
                 with self.model.chat(sent, stream=True, **request, **offered) as stream:
+                    waiter.watch(stream)
                     try:
                         for piece in stream:
                             if piece.kind == "answer":
@@ -322,10 +384,11 @@ class Chat:
                     except GeneratorExit:
                         new.append({"role": "assistant", "content": "".join(written)})
                         raise
+                    waiter.check()
                     reply = self.reply = stream.reply
             except tenslib.RequestError as e:
                 # It was longer than it looked.
-                if makes_room and not written and e.type == "exceed_context_size_error" and self._make_room(kept, new, gone, request, full=True):
+                if makes_room and not written and e.type == "exceed_context_size_error" and self._make_room(kept, new, gone, request, True, waiter):
                     continue
                 raise
             if makes_room and reply is not None and reply.usage:
@@ -355,7 +418,8 @@ class Chat:
             for raw, told in zip(calls, results):
                 call, wrong = self._tools.read(raw)
                 yield call
-                result, error = self._tools.run(call, wrong)
+                waiter.check()
+                result, error = self._tools.run(call, wrong, waiter)
                 told["content"] = result.text
                 if error is not None:
                     raise error
@@ -365,10 +429,10 @@ class Chat:
         return f"Chat({self.model.id!r}, {len(self.messages)} messages)"
 
 
-def _text(steps: Iterator[str | ToolCall | ToolResult]) -> Iterator[str]:
+def _text(steps: Generator[str | ToolCall | ToolResult, None, None]) -> Generator[str, None, None]:
     """The text among a message's steps, with an empty line where calls stood between two parts of it."""
     wrote = called = False
-    with closing(steps):  # type: ignore[type-var]  # it is a generator
+    with closing(steps):
         for step in steps:
             if not isinstance(step, str):
                 called = True
@@ -376,7 +440,14 @@ def _text(steps: Iterator[str | ToolCall | ToolResult]) -> Iterator[str]:
             if wrote and called:
                 yield "\n\n"
             wrote, called = True, False
-            yield step
+            try:
+                yield step
+            except Stopped as e:        # given up, and not merely left
+                steps.throw(e)
+
+
+async def _whole(pieces: AsyncIterator[str]) -> str:
+    return "".join([piece async for piece in pieces])
 
 
 def chat(
@@ -435,6 +506,14 @@ def run(
 ) -> Iterator[str]: ...
 
 
+@overload
+def run(
+    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: bool,
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
+    max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+) -> str | Iterator[str]: ...
+
+
 def run(
     model: Name, prompt: str, *, system: str | None = None, images: Images = (), stream: bool = False,
     tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
@@ -449,3 +528,43 @@ def run(
         max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **seeing(model, images, settings),
     )
     return asked.say(prompt, images=images, stream=stream)
+
+
+@overload
+def arun(
+    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[False] = False,
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
+    max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+) -> Coroutine[Any, Any, str]: ...
+
+
+@overload
+def arun(
+    model: Name, prompt: str, *, system: str | None = None, images: Images = ..., stream: Literal[True],
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
+    max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+) -> AsyncIterator[str]: ...
+
+
+def arun(
+    model: Name, prompt: str, *, system: str | None = None, images: Images = (), stream: bool = False,
+    tools: Sequence[Tool] = (), allow: Allow | None = None, max_rounds: int = 20, raise_tool_errors: bool = False, download: bool = True,
+    max_tokens: int | None = None, temperature: float | None = None, thinking: bool | None = None, schema: Any = None, **settings: Any,
+) -> Coroutine[Any, Any, str] | AsyncIterator[str]:
+    """``run`` for an ``async`` program, which goes on with other things while the model works: ``await tensrun.arun(model, "...")``, or
+    ``async for piece in tensrun.arun(model, "...", stream=True)``. ``Chat.asay`` says what becomes of tools, and of a task that is
+    cancelled. Opening the model is done beside the program too, downloading it included, which goes on if the task is cancelled."""
+    waiter = AsyncWaiter()
+
+    def asked() -> Generator[str | ToolCall | ToolResult, None, None]:
+        waiter.opening = True
+        chat = Chat(
+            model, system=system, tools=tools, allow=allow, max_rounds=max_rounds, raise_tool_errors=raise_tool_errors, download=download,
+            max_tokens=max_tokens, temperature=temperature, thinking=thinking, schema=schema, **seeing(model, images, settings),
+        )
+        waiter.opening = False
+        waiter.check()
+        yield from chat._begin(prompt, images, {}, waiter)
+
+    pieces = Asked(_text(asked()), waiter)
+    return pieces if stream else _whole(pieces)

@@ -13,10 +13,12 @@ import os
 import re
 import types
 import typing
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Annotated, Any
+
+from tensrun._async import Waiter, settled
 
 Tool = Callable[..., Any]
 
@@ -50,7 +52,7 @@ class ToolResult:
     error: Exception | None = None
 
 
-Allow = Callable[[ToolCall], bool]
+Allow = Callable[[ToolCall], "bool | Awaitable[bool]"]
 
 
 class Tools:
@@ -88,12 +90,12 @@ class Tools:
         except Exception as e:  # a dataclass or a Pydantic model of the program's may refuse a value in its own way
             return ToolCall(name, arguments if isinstance(arguments, dict) else {}, asked.get("id", "")), e
 
-    def run(self, call: ToolCall, wrong: Exception | None) -> tuple[ToolResult, Exception | None]:
+    def run(self, call: ToolCall, wrong: Exception | None, waiter: Waiter) -> tuple[ToolResult, Exception | None]:
         """Makes a call, if it may be made. An exception of the function's is in the result, and beside it where the program wants it
         raised, so that the conversation has it first."""
         if wrong is None and self._allow is not None:
-            allowed = self._allow(call)
-            # Not merely true: a coroutine is, and so is much else that was not meant as a yes.
+            allowed = settled(self._allow(call), waiter)
+            # Not merely true: much is that was not meant as a yes.
             if not isinstance(allowed, bool):
                 raise TypeError(f"allow must return True or False, and it returned {allowed!r}")
             if not allowed:
@@ -101,7 +103,7 @@ class Tools:
         if wrong is not None:
             return ToolResult(call, None, _told(wrong), wrong), None
         try:
-            value = self._functions[call.name].call(**call.arguments)
+            value = settled(self._functions[call.name].call(**call.arguments), waiter)
             text = value if isinstance(value, str) else json.dumps(value, default=_plain, ensure_ascii=False)
         except Exception as e:
             return ToolResult(call, None, _told(e), e), e if self._raise else None
@@ -136,8 +138,8 @@ class _Function:
         self.name: str = getattr(call, "__name__", "")
         if not callable(call) or isinstance(call, type) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", self.name):
             raise TypeError(f"tools: {call!r} is not a function with a name of its own (letters, digits and _, at most 64)")
-        if inspect.iscoroutinefunction(call) or inspect.isasyncgenfunction(call):
-            raise TypeError(f"{self.name}: an async function can't be a tool yet")
+        if inspect.isasyncgenfunction(call):
+            raise TypeError(f"{self.name}: an async function that yields can't be a tool: return the whole of it")
         self.call = call
         hints = _hints(call, self.name)
         try:

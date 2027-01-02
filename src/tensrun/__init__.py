@@ -14,9 +14,9 @@ one, so the two are used together without loading anything twice.
 
 from importlib.metadata import PackageNotFoundError, version
 
-from tenslib import RequestError, TenslibError
+from tenslib import Device, RequestError, TenslibError, devices
 
-from tensrun._chat import Chat, chat, run
+from tensrun._chat import Chat, arun, chat, run
 from tensrun._extract import extract
 from tensrun._models import Installed, ModelNotFound, load, models, pull, unload
 from tensrun._others import embed, rerank, serve
@@ -28,7 +28,7 @@ except PackageNotFoundError:  # run from a source tree that was never installed
     __version__ = "0+unknown"
 
 __all__ = [
-    "run", "chat", "Chat", "extract", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "ModelNotFound", "RequestError", "TenslibError",
+    "run", "arun", "chat", "Chat", "extract", "serve", "embed", "rerank", "models", "Installed", "pull", "load", "unload", "devices", "Device", "ModelNotFound", "RequestError", "TenslibError",
     "ToolCall", "ToolResult", "TooManyRounds",
     "__version__",
 ]

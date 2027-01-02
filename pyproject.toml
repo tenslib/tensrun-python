@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensrun"
-version = "0.1.5"
+version = "0.1.6"
 description = "Run LLM models locally from Python: ask one, chat with it, or serve it to other programs."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
@@ -12,8 +12,8 @@ license-files = ["LICENSE-MIT", "LICENSE-APACHE"]
 authors = [{ name = "Nick Reynolds (goldnode)" }]
 # 3.11 is tenstag's oldest.
 requires-python = ">=3.11"
-# tenslib runs the models, tenstag finds them. 0.2.2 is the first tenslib that gives embeddings as NumPy arrays.
-dependencies = ["tenslib>=0.2.2,<0.3", "tenstag>=0.4.1,<0.5"]
+# tenslib runs the models, tenstag finds them. 0.2.4 is the first tenslib that lists the devices, stops a reply while it reads, and gives the text after every emoji right.
+dependencies = ["tenslib>=0.2.4,<0.3", "tenstag>=0.4.1,<0.5"]
 keywords = ["llm", "gguf", "chat", "local", "inference"]
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -37,3 +37,8 @@ tensrun = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[[tool.mypy.overrides]]
+# Its type hints are not marked as such up to 0.4.1.
+module = "tenstag"
+ignore_missing_imports = true

@@ -215,17 +215,18 @@ def open_model(
             options.pop("mmproj", None)
             options["projector"] = _projector(path, download)
         sees = options.get("projector") or options.get("mmproj")
-        for kept in _open.values():
-            if kept.path != path or kept.version != version or any(kept.options.get(k) != v for k, v in options.items()):
+        one: _Open | None = None
+        for one in _open.values():
+            if one.path != path or one.version != version or any(one.options.get(k) != v for k, v in options.items()):
                 continue
-            if not see or kept.options.get("projector") or kept.options.get("mmproj"):
-                return kept.model
-            options = dict(kept.options)
+            if not see or one.options.get("projector") or one.options.get("mmproj"):
+                return one.model
+            options = dict(one.options)
         if see and not sees:
             options = {**options, "projector": _projector(path, download)}
         # The one it takes the place of goes first, so that its memory is free for this one; so does the same model with other
         # options, whatever it was open for.
-        kept = None
+        one = None
         for other in [u for u, o in _open.items() if u == use or o.path == path]:
             del _open[other]
         model = tenslib.Model(path, **options)

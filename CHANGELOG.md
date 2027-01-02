@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.6
+
+- For `async` programs: `arun`, and `asay` and `asteps` of a chat. The program goes on while the model works, and a task that's cancelled stops the model.
+  [A page about it](https://github.com/tenslib/tensrun-python/blob/main/docs/async.md).
+- Tools can be `async` functions, and so can `allow`, in an ordinary program too.
+- `devices()` lists your graphics cards and processor, with how much memory each has and how much is free, so a program can choose a model that fits.
+- **Fixed:** after some emoji, the rest of a reply came only when it ended, with a few letters there twice ("it wasas for everyone").
+- **Fixed:** Ctrl-C while the model is still reading a long text stops it. Before, the next question had to wait until it had read it all.
+- It needs tenslib 0.2.4, where both of these are fixed.
+- Type checkers accept `stream=` with a value that's only known while the program runs.
+
 ## 0.1.5
 
 - `schema=` shows the model the schema as well as holding it to it. Some models came back with an empty answer when your question didn't mention JSON.

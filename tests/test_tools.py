@@ -9,6 +9,7 @@ import pytest
 import tenslib
 
 import tensrun
+from tensrun._async import Waiter
 from tensrun._tools import Tools
 
 CPU = {"device": "cpu"}
@@ -71,6 +72,9 @@ def scripted(monkeypatch):
 
         def __exit__(self, *_):
             script.open -= 1
+
+        def close(self):
+            pass
 
         def __iter__(self):
             for word in re.findall(r"\S+\s*", self.text):
@@ -199,11 +203,12 @@ def test_what_cannot_be_a_tool_is_said_when_it_is_given():
     def pair(p: tuple[int, str]): ...
     def endless(e: Endless): ...
     def unknown(x: "Nowhere"): ...  # noqa: F821
-    async def later(): ...
+    async def later():
+        yield
 
     for tool, says in (
         (no_hint, "no_hint: the parameter city has no type hint, such as city: str"), (any_number, "no name"), (odd, "complex"), (pair, "tuple"),
-        (endless, "holds itself"), (unknown, "Nowhere"), (later, "async"), (lambda: 1, "not a function"), (Place, "not a function"),
+        (endless, "holds itself"), (unknown, "Nowhere"), (later, "yields"), (lambda: 1, "not a function"), (Place, "not a function"),
         ({"type": "function"}, "tensrun.load"), ("f", "not a function"),
     ):
         # The name is of no model: the tools are looked at first.
@@ -408,7 +413,7 @@ def test_results_are_text_or_json(value, text):
     def give() -> Any:
         return value
 
-    result, _ = Tools([give], None, False).run(tensrun.ToolCall("give", {}), None)
+    result, _ = Tools([give], None, False).run(tensrun.ToolCall("give", {}), None, Waiter())
     assert result.text == text and result.value is value
 
 
@@ -416,7 +421,7 @@ def test_a_result_that_is_no_json_is_the_tools_error():
     def give() -> Any:
         return object()
 
-    result, _ = Tools([give], None, False).run(tensrun.ToolCall("give", {}), None)
+    result, _ = Tools([give], None, False).run(tensrun.ToolCall("give", {}), None, Waiter())
     assert isinstance(result.error, TypeError) and "object" in result.text
 
 

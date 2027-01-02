@@ -232,11 +232,13 @@ doesn't, try another. `schema` can't be used together with tools.
 |---|---|
 | `run(model, prompt)` | ask one thing and get the answer as text |
 | `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `forgotten`, `reply`, `reset()` |
+| `arun`, `asay()`, `asteps()` | `run`, `say()` and `steps()` for [`async` programs](https://github.com/tenslib/tensrun-python/blob/main/docs/async.md) |
 | `extract(model, text, Person)` | get what a text says as an object of your own class |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
 | `embed(model, text, numpy=False)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it. `numpy=True` gives you an array, which is much quicker to search when there are many |
 | `models(search="")` | the models on your computer: `name`, `path`, `size`, `quant` |
 | `pull(name)` | download a model from Hugging Face without running it, or bring yours up to date |
+| `devices()` | your graphics cards and processor, the one a model would use first: `id` (for `device=`), `name`, `memory`, `free` |
 | `load(model)`, `unload()` | the model itself (see below), and freeing the memory |
 
 - **Model names** can be a few words (`"qwen3 0.6"`), a Hugging Face name (`"org/name:Q4_K_M"`), a file or a folder. If your words fit more than one model, the

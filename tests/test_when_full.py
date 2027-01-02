@@ -1,5 +1,6 @@
 """A conversation that outgrows the model's context. The tiny model has a token for each letter, so sizes are easy to follow."""
 
+import contextlib
 import json
 
 import pytest
@@ -61,7 +62,7 @@ def test_a_summary_takes_their_place(monkeypatch):
     def chat_(self, messages, **request):
         if isinstance(messages, str):
             asked.append(messages)
-            return tenslib.Reply(f"Summary {len(asked)}.")
+            return contextlib.nullcontext([tenslib.Piece("answer", f"Summary {len(asked)}.")])
         return real(self, messages, **request)
 
     monkeypatch.setattr(tenslib.Model, "chat", chat_)

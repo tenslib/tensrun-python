@@ -104,6 +104,44 @@ Bigger models know more and make fewer mistakes, and need more memory. What coun
 
 On an Apple silicon Mac the memory is shared with everything else, so go by about half of what the Mac has.
 
+If you're not sure what your computer has, ask it:
+
+```python
+for device in tensrun.devices():
+    print(device)
+```
+
+On mine that says:
+
+```text
+cuda:0: NVIDIA GeForce RTX 5060 Ti, 16.7 GB (16.5 GB free)
+cpu: Intel(R) Core(TM) i7-10700K CPU @ 3.80GHz, 67.2 GB (48.7 GB free)
+```
+
+The first one is what a model uses unless you say otherwise. That card is sold as 16 GB: cards are counted in slightly bigger gigabytes than downloads are.
+
+A program can use this to choose for itself, so that it works on other people's computers too:
+
+```python
+MODELS = {       # the best first, with its download in GB
+    "goldnode/gemma-4-26B-A4B-it-gnde-GGUF:IQ4_XS": 13.4,
+    "goldnode/gemma-4-12B-it-gnde-GGUF:Q4_K_M": 7.4,
+    "goldnode/gemma-4-E4B-it-gnde-GGUF:Q4_K_M": 5.3,
+    "goldnode/gemma-4-E2B-it-gnde-GGUF:Q4_K_S": 2.5,
+}
+
+best = tensrun.devices()[0]
+if best.id == "cpu":
+    room = 3                            # no graphics card: a small one, or it's slow
+elif best.id == "metal":
+    room = best.memory / 1e9 / 2        # a Mac shares its memory with everything else
+else:
+    room = best.memory / 1e9 * 0.85     # leaves some for the conversation and your screen
+
+choice = next((name for name, size in MODELS.items() if size < room), list(MODELS)[-1])
+print(f"{best.name}: {choice}")
+```
+
 If you want a model to use tools or follow instructions closely, `goldnode/Nemotron-3.5-Bolt-E2B-gnde-GGUF:Q4_K_S` is the same size as the first one and better
 at it. Most of these pages use it.
 

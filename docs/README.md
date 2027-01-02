@@ -5,13 +5,14 @@ use are small enough for an ordinary one.
 
 | | What you'll make | What it shows |
 |---|---|---|
-| [Getting started](getting-started.md) | your first answers, from a model that suits your computer | `run`, `pull`, `models` and the usual settings |
+| [Getting started](getting-started.md) | your first answers, from a model that suits your computer | `run`, `pull`, `models`, `devices` and the usual settings |
 | [Build a chat assistant](chat-assistant.md) | a chat in your terminal that can carry on tomorrow | `chat`, streaming, reasoning, saving, long conversations |
 | [Ask questions about your own documents](ask-your-documents.md) | answers from a whole book, with the passages they came from | `embed`, `rerank`, `run`, `extract` |
 | [Turn messages into a spreadsheet](text-to-spreadsheet.md) | a pile of messages as a tidy CSV file | `extract`, with classes, lists, dates and checks |
 | [Let a model use your functions](tools.md) | an assistant that looks after your notes, and asks before it changes them | `tools`, `allow`, `steps` |
 | [Work with pictures](pictures.md) | descriptions of photos, and receipts in a spreadsheet | `images`, `projector`, `extract` |
 | [Use it from other programs](serve.md) | your own stand-in for OpenAI's API, with a page to chat on | `serve`, OpenAI's library |
+| [Use it in an async program](async.md) | answers on a web page, without holding anyone up | `arun`, `asay`, `async` tools |
 | [Make it faster, or fit a bigger model](faster.md) | settings that suit your computer | measuring, `ctx`, `gpu_memory`, `draft`, `mode` |
 | [Going further with tenslib](going-further.md) | a program that sums up a book | pieces, tokens, examples, grammars, threads |
 

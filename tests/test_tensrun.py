@@ -332,3 +332,10 @@ def test_after_unload_the_file_may_be_written_again(tiny, tmp_path):
         file.write_bytes(tiny.read_bytes())
         assert len(tensrun.run(file, "Hello", **CPU, **LETTERS)) == 6
         tensrun.unload()
+
+
+def test_the_devices_are_tenslibs():
+    found = tensrun.devices()
+    assert found[-1].id == "cpu" and all(isinstance(d, tensrun.Device) for d in found)
+    assert tensrun.load("apple", device=found[-1].id, context=64).info["device"] == "cpu"
+    tensrun.unload()

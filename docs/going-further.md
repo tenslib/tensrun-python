@@ -151,6 +151,8 @@ asyncio.run(main())
 
 One model answers one question at a time. If two arrive together, the second waits for the first.
 
+tensrun's own functions have `async` twins, which can also be stopped halfway: see [using it in an async program](async.md).
+
 ## 8. When it says no
 
 ```python
