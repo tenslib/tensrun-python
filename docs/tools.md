@@ -214,6 +214,8 @@ With `Literal` the model knows what the choices are. Anything else it tries is r
   the assistant can search by meaning.
 - **`schema` and `extract`** can't be combined with tools. Get the answer first, then use `extract` on it.
 
+Other people have written tools as well, and a model can use those beside yours: see [tools that other people wrote](mcp.md).
+
 ## The whole program
 
 It asks before every change. Run it in the folder that has your `notes` folder in it.

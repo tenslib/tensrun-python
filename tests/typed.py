@@ -40,6 +40,11 @@ for model in tensrun.models("gemma"):
 with tensrun.serve("m", port=9000) as server:
     print(server.url)
 
+with tensrun.mcp("python -m some_server", env={"KEY": "k"}, timeout=5) as tools:
+    height: str = tools["level"](place="Cookham")
+    tensrun.chat("m", tools=[*tools.tools, weather])
+    asked: int = tensrun.extract("m", "How many?", int, tools=tools.tools, allow=lambda call: True)
+
 
 async def level(place: str) -> str:
     """How high the river is."""

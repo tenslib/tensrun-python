@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensrun"
-version = "0.1.6"
+version = "0.1.7"
 description = "Run LLM models locally from Python: ask one, chat with it, or serve it to other programs."
 readme = "README.md"
 license = "MIT OR Apache-2.0"
@@ -27,7 +27,9 @@ Changelog = "https://github.com/tenslib/tensrun-python/blob/main/CHANGELOG.md"
 "goldnode's models" = "https://huggingface.co/goldnode"
 
 [project.optional-dependencies]
-test = ["pytest", "pydantic", "numpy"]
+# Tools from MCP servers. Version 2 is the first with the Client that _mcp.py uses.
+mcp = ["mcp>=2,<3"]
+test = ["pytest", "pydantic", "numpy", "mcp>=2,<3"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -37,8 +39,3 @@ tensrun = ["py.typed"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-
-[[tool.mypy.overrides]]
-# Its type hints are not marked as such up to 0.4.1.
-module = "tenstag"
-ignore_missing_imports = true

@@ -48,6 +48,15 @@ PAGES = {
         "`images` takes the names",
         **WHOLE,
     },
+    "mcp.md": {
+        "**You'll need**": 'This installs what you need, and the two servers we\'ll use:\n\n```python\n!pip install -q "tensrun[mcp]" mcp-server-time mcp-server-fetch\n```',
+        "```bash\npip install": "",
+        "`[mcp]` adds": "",
+        **WHOLE,
+    },
+    "how-models-work.md": {"**You'll need**": INSTALL},
+    "faster.md": {"**You'll need**": INSTALL},
+    "going-further.md": {"**You'll need**": INSTALL, **WHOLE},
 }
 
 
@@ -70,6 +79,8 @@ def changed(page: str, name: str) -> list[tuple[str, str]]:
         if n != 1:
             raise SystemExit(f"{name} has no {start!r} any more: change PAGES in {__file__}")
     page = re.sub(r"([Tt]he program at the\send)( of this page)?", r"\1 of the tutorial", page)
+    # A notebook has a loop of its own running, where asyncio.run refuses to start another.
+    page = re.sub(r"^asyncio\.run\((.*)\)$", r"await \1", page, flags=re.M)
     title, rest = page.split("\n", 1)
     about = ABOUT.replace("PAGE", name).replace("END", ", with a whole program to copy at the end" if WHOLE.keys() <= PAGES[name].keys() else "")
     return parts(re.sub(r"\n{3,}(?=## )", "\n\n", f"{title}\n\n{about}\n\n{rest.strip()}\n"))

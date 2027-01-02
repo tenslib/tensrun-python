@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.7
+
+- `mcp("command")` gives a model the tools of an MCP server, as functions you can mix with your own. It needs `pip install "tensrun[mcp]"`.
+  [A page about it](https://github.com/tenslib/tensrun-python/blob/main/docs/mcp.md).
+- `extract` takes `tools`, as `chat` does: the model finds things out first, and then fills in your object.
+- New tutorial: [see how a model works](https://github.com/tenslib/tensrun-python/blob/main/docs/how-models-work.md), with nine small experiments. It and three others can now be opened in
+  Google Colab too.
+
 ## 0.1.6
 
 - For `async` programs: `arun`, and `asay` and `asteps` of a chat. The program goes on while the model works, and a task that's cancelled stops the model.

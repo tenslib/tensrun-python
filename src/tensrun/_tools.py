@@ -61,11 +61,11 @@ class Tools:
     def __init__(self, tools: Sequence[Tool], allow: Allow | None, raise_errors: bool) -> None:
         if callable(tools) or isinstance(tools, (str, bytes, collections.abc.Mapping)):
             raise TypeError("tools: a list of functions, such as tools=[get_weather]")
-        self._functions: dict[str, _Function] = {}
+        self._functions: dict[str, _Function | Ready] = {}
         for tool in tools:
-            function = _Function(tool)
+            function = getattr(tool, "_ready", None) or _Function(tool)
             if function.name in self._functions:
-                raise ValueError(f"tools: two are named {function.name}, and a model can't tell them apart")
+                raise ValueError(f"tools: two are named {function.name}, and a model can't tell them apart{' (mcp has prefix= for this)' if isinstance(function, Ready) else ''}")
             self._functions[function.name] = function
         self._allow = allow
         self._raise = raise_errors
@@ -176,6 +176,72 @@ class _Function:
 
     def read(self, arguments: dict[str, Any]) -> dict[str, Any]:
         return _fields(arguments, self._hints, self._required, self.name)
+
+
+class Ready:
+    """A tool that comes with its own description, as an MCP server's does: what ``_Function`` reads from a function is given here.
+
+    ``call`` is ``async``, and ``schema`` the JSON schema of what it takes, by which the arguments are checked."""
+
+    def __init__(self, name: str, about: str, schema: dict[str, Any], call: Callable[..., Awaitable[Any]]) -> None:
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
+            raise ValueError(f"tools: {name!r} can't be a tool's name (letters, digits and _, at most 64): mcp's prefix= can change how it begins")
+        self.name = name
+        self.call = call
+        self._given = schema
+        self._shown = {"type": "object", "properties": {}, **_plainer(schema)}
+        function: dict[str, Any] = {"name": name, "parameters": self._shown}
+        if about:
+            function["description"] = inspect.cleandoc(about)
+        self.described = {"type": "function", "function": function}
+
+    def read(self, arguments: dict[str, Any]) -> dict[str, Any]:
+        """The arguments, if they fit. A null for what may be left out is a way of leaving it out."""
+        from jsonschema.exceptions import best_match  # type: ignore[import-untyped]  # a dependency of mcp's
+        from jsonschema.validators import validator_for  # type: ignore[import-untyped]
+
+        given = {k: v for k, v in arguments.items() if v is not None or k in self._given.get("required", ())}
+        if extra := [n for n in given if n not in self._shown["properties"]] if self._shown.get("additionalProperties") is False else []:
+            raise TypeError(f"{self.name}: there is no {', '.join(extra)}. There are: {', '.join(self._shown['properties']) or 'none'}")
+        wrong = best_match(validator_for(self._given)(self._given).iter_errors(given))
+        if wrong is not None:
+            raise ValueError(f"{'.'.join(map(str, (self.name, *wrong.absolute_path)))}: {wrong.message}")
+        return given
+
+
+def _plainer(schema: dict[str, Any]) -> dict[str, Any]:
+    """Somebody else's JSON schema, as a model is best shown it: what it refers to in its place, no titles, and no null for what may be
+    left out (``_schema`` says why). What it allows is the same or less."""
+    try:
+        schema = _without_refs(schema, {**schema.get("definitions", {}), **schema.get("$defs", {})}, "", ())
+    except TypeError:
+        pass        # one that holds itself: as it is
+
+    def plain(part: Any, optional: bool = False) -> Any:
+        if not isinstance(part, dict):
+            return part
+        part = {k: v for k, v in part.items() if k not in ("$schema", "$id", "definitions") and not (k == "title" and isinstance(v, str))}
+        choices = part.get("anyOf")
+        if optional and isinstance(choices, list):
+            rest = [c for c in choices if c != {"type": "null"}]
+            if len(rest) == 1 and isinstance(rest[0], dict):
+                part = {**rest[0], **{k: v for k, v in part.items() if k != "anyOf"}}
+                part.pop("title", None)
+        if optional and part.get("default", 0) is None:
+            del part["default"]
+        if isinstance(fields := part.get("properties"), dict):
+            part["properties"] = {n: plain(f, n not in part.get("required", ())) for n, f in fields.items()}
+            part.setdefault("additionalProperties", False)
+        for key in ("items", "additionalProperties"):
+            if key in part:
+                part[key] = plain(part[key])
+        for key in ("anyOf", "oneOf", "allOf"):
+            if isinstance(part.get(key), list):
+                part[key] = [plain(c) for c in part[key]]
+        return part
+
+    made: dict[str, Any] = plain(schema)
+    return made
 
 
 def _object(properties: dict[str, Any], required: Sequence[str]) -> dict[str, Any]:

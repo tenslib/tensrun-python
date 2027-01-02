@@ -1,5 +1,7 @@
 # Make it faster, or fit a bigger model
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/faster.ipynb)
+
 How fast a model runs depends mostly on two things: how big it is, and whether all of it fits in your graphics card's memory. This page shows how to measure
 what you have, and what to change. The first three changes cost nothing.
 

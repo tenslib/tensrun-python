@@ -1,5 +1,7 @@
 # Going further with tenslib
 
+[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/going-further.ipynb)
+
 `tensrun` is the short way to do common things. Underneath is [tenslib](https://pypi.org/project/tenslib/), which does the work and gives you every detail: the
 reasoning as it's written, exact token counts, your own rules for what may be written. You already have it, and the two work together. This page shows what it
 adds, and ends with a program that sums up a whole book.

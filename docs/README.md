@@ -6,10 +6,12 @@ use are small enough for an ordinary one.
 | | What you'll make | What it shows |
 |---|---|---|
 | [Getting started](getting-started.md) | your first answers, from a model that suits your computer | `run`, `pull`, `models`, `devices` and the usual settings |
+| [See how a model works](how-models-work.md) | nine small experiments, and no maths | tokens, chance, memory, making things up, thinking, meaning as numbers |
 | [Build a chat assistant](chat-assistant.md) | a chat in your terminal that can carry on tomorrow | `chat`, streaming, reasoning, saving, long conversations |
 | [Ask questions about your own documents](ask-your-documents.md) | answers from a whole book, with the passages they came from | `embed`, `rerank`, `run`, `extract` |
 | [Turn messages into a spreadsheet](text-to-spreadsheet.md) | a pile of messages as a tidy CSV file | `extract`, with classes, lists, dates and checks |
 | [Let a model use your functions](tools.md) | an assistant that looks after your notes, and asks before it changes them | `tools`, `allow`, `steps` |
+| [Use tools that other people wrote](mcp.md) | an assistant that knows the time and reads web pages | `mcp`, `allow`, `extract` with tools |
 | [Work with pictures](pictures.md) | descriptions of photos, and receipts in a spreadsheet | `images`, `projector`, `extract` |
 | [Use it from other programs](serve.md) | your own stand-in for OpenAI's API, with a page to chat on | `serve`, OpenAI's library |
 | [Use it in an async program](async.md) | answers on a web page, without holding anyone up | `arun`, `asay`, `async` tools |
@@ -25,7 +27,7 @@ Two more are kept with the packages they're about:
 
 If you're new to this, start at the top. After that they can be read in any order.
 
-Five of them can also be [opened in Google Colab](colab.md), where you can run them in your browser with nothing to install.
+Nine of them can also be [opened in Google Colab](colab.md), where you can run them in your browser with nothing to install.
 
 The answers you get may be worded differently from the ones shown, as they depend on the computer and the version. If one of the programs doesn't work, please
 [tell me](https://github.com/tenslib/tensrun-python/issues).

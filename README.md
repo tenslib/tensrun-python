@@ -27,10 +27,12 @@ program, so there's nothing else to install or start. It never stops to ask you 
 This page is the short tour. The [tutorials](https://github.com/tenslib/tensrun-python/blob/main/docs/README.md) go further, and each one ends with a whole program you can copy:
 
 - [Getting started](https://github.com/tenslib/tensrun-python/blob/main/docs/getting-started.md), and choosing a model that suits your computer
+- [See how a model works](https://github.com/tenslib/tensrun-python/blob/main/docs/how-models-work.md), with experiments to try
 - [Build a chat assistant](https://github.com/tenslib/tensrun-python/blob/main/docs/chat-assistant.md) that can carry on tomorrow
 - [Ask questions about your own documents](https://github.com/tenslib/tensrun-python/blob/main/docs/ask-your-documents.md)
 - [Turn messages into a spreadsheet](https://github.com/tenslib/tensrun-python/blob/main/docs/text-to-spreadsheet.md)
 - [Let a model use your functions](https://github.com/tenslib/tensrun-python/blob/main/docs/tools.md), and ask you first
+- [Use tools that other people wrote](https://github.com/tenslib/tensrun-python/blob/main/docs/mcp.md), from MCP servers
 - [Work with pictures](https://github.com/tenslib/tensrun-python/blob/main/docs/pictures.md), receipts included
 - [Use it from other programs](https://github.com/tenslib/tensrun-python/blob/main/docs/serve.md), in place of OpenAI
 - [Make it faster, or fit a bigger model](https://github.com/tenslib/tensrun-python/blob/main/docs/faster.md)
@@ -224,7 +226,26 @@ print(chat.say("Delete old.log from my downloads."))          # it isn't deleted
 
 If a function raises an exception, the model is told and can try something else. `raise_tool_errors=True` raises it in your program instead. A model that keeps asking for
 tools without answering is stopped after 20 rounds with `tensrun.TooManyRounds` (`max_rounds` changes that). Small models vary a lot in how well they use tools, so if yours
-doesn't, try another. `schema` can't be used together with tools.
+doesn't, try another. `schema` can't be used together with tools, but `extract` can: it finds things out first, and then fills in your object.
+
+```python
+@dataclass
+class Space:
+    folder: str
+    gigabytes: float
+
+print(tensrun.extract(model, "How much disk space is left on the drive of /home?", Space, tools=[free_space]))
+```
+
+Tools don't have to be yours. [MCP](https://modelcontextprotocol.io) servers share theirs with any program, and `mcp` gives you them as functions
+(`pip install "tensrun[mcp]" mcp-server-time` for this one):
+
+```python
+with tensrun.mcp("python -m mcp_server_time") as clock:
+    print(tensrun.run(model, "What time is it in Tokyo?", tools=clock.tools))
+```
+
+A server is somebody's program, running on your computer, so only use ones you trust.
 
 ## What's in it
 
@@ -233,7 +254,8 @@ doesn't, try another. `schema` can't be used together with tools.
 | `run(model, prompt)` | ask one thing and get the answer as text |
 | `chat(model, system=None, tools=[])` | a conversation: `say()`, `steps()`, `messages`, `forgotten`, `reply`, `reset()` |
 | `arun`, `asay()`, `asteps()` | `run`, `say()` and `steps()` for [`async` programs](https://github.com/tenslib/tensrun-python/blob/main/docs/async.md) |
-| `extract(model, text, Person)` | get what a text says as an object of your own class |
+| `extract(model, text, Person, tools=[])` | get what a text says, or what tools find out, as an object of your own class |
+| `mcp("command")` | connect to an MCP server: its `tools`, one by name (`server["name"]`), `close()` |
 | `serve(model, host="127.0.0.1", port=8080)` | gives other programs OpenAI's API, and you a page to chat on. `with tensrun.serve(...) as server:` stops it at the end, and `server.wait()` keeps it going until Ctrl-C |
 | `embed(model, text, numpy=False)`, `rerank(model, query, documents)` | for searching by meaning, with models made for it. `numpy=True` gives you an array, which is much quicker to search when there are many |
 | `models(search="")` | the models on your computer: `name`, `path`, `size`, `quant` |

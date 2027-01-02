@@ -8,11 +8,16 @@ try things out. All you need is a Google account.
 | | |
 |---|---|
 | [Getting started](getting-started.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/getting-started.ipynb) |
+| [See how a model works](how-models-work.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/how-models-work.ipynb) |
 | [Ask questions about your own documents](ask-your-documents.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/ask-your-documents.ipynb) |
 | [Turn messages into a spreadsheet](text-to-spreadsheet.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/text-to-spreadsheet.ipynb) |
 | [Let a model use your functions](tools.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/tools.ipynb) |
+| [Use tools that other people wrote](mcp.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/mcp.ipynb) |
 | [Work with pictures](pictures.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/pictures.ipynb) |
+| [Make it faster, or fit a bigger model](faster.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/faster.ipynb) |
+| [Going further with tenslib](going-further.md) | [![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/tenslib/tensrun-python/blob/main/docs/colab/going-further.ipynb) |
 
+If you're new to all this, start with the second. It's the one for finding out what these models are.
 ## Run it
 
 A notebook is text with pieces of code in it. Click on a piece of code and press Shift+Enter to run it, and what it prints appears underneath. Go from the top
