@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.1.7
+## 0.1.8
+
+0.1.7 was not published: this is what changed since 0.1.6.
 
 - `mcp("command")` gives a model the tools of an MCP server, as functions you can mix with your own. It needs `pip install "tensrun[mcp]"`.
   [A page about it](https://github.com/tenslib/tensrun-python/blob/main/docs/mcp.md).

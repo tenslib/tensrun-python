@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tensrun"
-version = "0.1.7"
+version = "0.1.8"
 description = "Run LLM models locally from Python: ask one, chat with it, or serve it to other programs."
 readme = "README.md"
 license = "MIT OR Apache-2.0"

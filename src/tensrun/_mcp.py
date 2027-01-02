@@ -190,8 +190,9 @@ class Server:
         return "\n".join(lines[-20:])
 
     def _failed(self, why: str) -> str:
+        said = f"the MCP server {self._what!r}: {why}"
         printed = self._said()
-        return f"the MCP server {self._what!r}: {why}{f'. It printed:\n{printed}' if printed else ''}"
+        return f"{said}. It printed:\n{printed}" if printed else said
 
     def close(self) -> None:
         """Ends the connection, and the server where a command started it. Its tools can't be used any more."""
